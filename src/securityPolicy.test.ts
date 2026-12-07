@@ -97,6 +97,7 @@ describe('production renderer security policy', () => {
       'http://asset.localhost',
       'alethe-plugin:',
       'http://alethe-plugin.localhost',
+      'blob:',
       'http:',
       'https:',
     ])

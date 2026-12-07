@@ -81,3 +81,8 @@ export async function notifyPomodoro(title: string, body: string): Promise<void>
 export async function notifyLowBalance(title: string, body: string): Promise<void> {
   return deliver(title, body)
 }
+
+/** A friend's message or a friend coming online. */
+export async function notifyFriends(title: string, body: string): Promise<void> {
+  return deliver(title, body)
+}

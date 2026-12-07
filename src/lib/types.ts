@@ -254,7 +254,17 @@ export type SubTab = {
 export type FriendsSharing = {
   shareOnline: boolean
   shareTokens: boolean
+  /** Every project, including ones added later; `sharedProjectIds` is ignored while on. */
+  shareAllProjects: boolean
   sharedProjectIds: string[]
+  /** The line friends see under the name; empty for none. */
+  statusText: string
+  /** When the line stops showing (ms), or null to keep it. */
+  statusUntil: number | null
+  /** System notification for a new message while the chat is not on screen. */
+  notifyMessages: boolean
+  /** System notification when a friend comes online. */
+  notifyOnline: boolean
 }
 
 export type ClaudeAccount = {
@@ -1144,7 +1154,16 @@ export const DEFAULT_PREFERENCES: Preferences = {
   orchestratorShortcuts: null,
   workerRuleSets: null,
   claudeAccounts: [],
-  friendsSharing: { shareOnline: true, shareTokens: true, sharedProjectIds: [] },
+  friendsSharing: {
+    shareOnline: true,
+    shareTokens: true,
+    shareAllProjects: false,
+    sharedProjectIds: [],
+    statusText: '',
+    statusUntil: null,
+    notifyMessages: true,
+    notifyOnline: true,
+  },
   shellPath: null,
   terminalFontFamily: DEFAULT_TERMINAL_FONT_FAMILY,
   claudeFullscreen: false,

@@ -296,3 +296,27 @@ export async function getActivitySummary(dates: string[] = []): Promise<Activity
 export async function clearActivityStats(): Promise<void> {
   await invoke('clear_activity_stats')
 }
+
+export type TokenHistory = {
+  total: number
+  costUsd: number
+  /** Local days with tokens, oldest first. */
+  days: Array<{ date: string; tokens: number; costUsd: number }>
+  byAgent: Array<{ agent: string; total: number }>
+}
+
+/**
+ * Tokens over the whole history on this machine (Claude Code, every account, and Codex), without
+ * cache reads. The first call reads every transcript; later ones only the files that changed.
+ */
+export function getTokenHistory(claudeConfigDirs: string[]): Promise<TokenHistory> {
+  return invoke<TokenHistory>('get_token_history', {
+    claudeConfigDirs,
+    utcOffsetMinutes: -new Date().getTimezoneOffset(),
+  })
+}
+
+/** Downloads a chat attachment straight to `path` (picked in a save dialog). */
+export function saveFriendFile(fileId: string, token: string, path: string): Promise<void> {
+  return invoke('save_friend_file', { fileId, token, path })
+}

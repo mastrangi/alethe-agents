@@ -22,12 +22,15 @@ from contextlib import contextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 GITHUB_CLIENT_ID = os.environ.get("GITHUB_CLIENT_ID", "")
 DB_PATH = os.environ.get("FRIENDS_DB", "data/friends.db")
+# Chat attachments live next to the database unless told otherwise.
+FILES_DIR = os.environ.get("FRIENDS_FILES", "")
 GITHUB_API = os.environ.get("GITHUB_API", "https://api.github.com")
 GITHUB_WEB = os.environ.get("GITHUB_WEB", "https://github.com")
 
@@ -41,6 +44,14 @@ HISTORY_PAGE = 50
 RATE_WINDOW_S = 10
 RATE_MAX_FRAMES = 40
 LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+MAX_FILE_BYTES = 25 * 1024 * 1024
+# Everything one person has uploaded, kept until the chat is gone.
+MAX_USER_FILES_BYTES = 1024 * 1024 * 1024
+MAX_FILE_NAME = 120
+MAX_STATUS_TEXT = 80
+FILE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{20,64}$")
+# Types the app shows inline; anything else is offered as a download.
+INLINE_KINDS = ("image/", "audio/", "video/")
 
 app = FastAPI(title="Alethe friends", docs_url=None, redoc_url=None, openapi_url=None)
 # The app's webview is a cross-origin caller: its JSON POSTs send a preflight first. Only the app's
@@ -51,7 +62,8 @@ app.add_middleware(
     allow_origins=["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"],
     allow_origin_regex=r"^http://localhost:\d+$",
     allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-File-Name"],
+    expose_headers=["Content-Disposition"],
     max_age=86400,
 )
 
@@ -103,6 +115,18 @@ CREATE TABLE IF NOT EXISTS messages (
   read_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS messages_pair ON messages (sender, recipient, id);
+-- An upload belongs to one chat (owner -> recipient) and to at most one message.
+CREATE TABLE IF NOT EXISTS files (
+  id TEXT PRIMARY KEY,
+  owner INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  message_id INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS files_owner ON files (owner);
 CREATE INDEX IF NOT EXISTS messages_unread ON messages (recipient, read_at);
 """
 
@@ -114,6 +138,11 @@ class Store:
             DB_PATH = path
         self.conn = _connect()
         self.conn.executescript(SCHEMA)
+        columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(messages)")}
+        if "file_id" not in columns:
+            self.conn.execute("ALTER TABLE messages ADD COLUMN file_id TEXT")
+        self.files_dir = FILES_DIR or os.path.join(os.path.dirname(DB_PATH) or ".", "files")
+        os.makedirs(self.files_dir, exist_ok=True)
 
     @contextmanager
     def tx(self):
@@ -242,12 +271,39 @@ class Store:
         return bool(row and row["status"] == "accepted")
 
     # messages
-    def add_message(self, sender: int, recipient: int, body: str) -> sqlite3.Row:
-        cur = self.conn.execute(
-            "INSERT INTO messages (sender, recipient, body, created_at) VALUES (?, ?, ?, ?)",
-            (sender, recipient, body, int(time.time() * 1000)),
-        )
+    def add_message(
+        self, sender: int, recipient: int, body: str, file_id: str | None = None
+    ) -> sqlite3.Row:
+        with self.tx() as c:
+            cur = c.execute(
+                "INSERT INTO messages (sender, recipient, body, created_at, file_id) VALUES (?, ?, ?, ?, ?)",
+                (sender, recipient, body, int(time.time() * 1000), file_id),
+            )
+            if file_id:
+                c.execute("UPDATE files SET message_id=? WHERE id=?", (cur.lastrowid, file_id))
         return self.conn.execute("SELECT * FROM messages WHERE id=?", (cur.lastrowid,)).fetchone()
+
+    # files
+    def file_path(self, file_id: str) -> str:
+        return os.path.join(self.files_dir, file_id)
+
+    def bytes_used(self, owner: int) -> int:
+        row = self.conn.execute(
+            "SELECT COALESCE(SUM(size), 0) AS n FROM files WHERE owner=?", (owner,)
+        ).fetchone()
+        return int(row["n"])
+
+    def add_file(
+        self, file_id: str, owner: int, recipient: int, name: str, mime: str, size: int
+    ) -> sqlite3.Row:
+        self.conn.execute(
+            "INSERT INTO files (id, owner, recipient, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (file_id, owner, recipient, name, mime, size, int(time.time() * 1000)),
+        )
+        return self.get_file(file_id)
+
+    def get_file(self, file_id: str) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM files WHERE id=?", (file_id,)).fetchone()
 
     def history(self, me: int, other: int, before: int | None) -> list[sqlite3.Row]:
         before = before if before and before > 0 else 2**62
@@ -297,6 +353,9 @@ class Hub:
     def __init__(self) -> None:
         self.sockets: dict[int, set[WebSocket]] = defaultdict(set)
         self.presence: dict[int, dict[str, Any]] = {}
+        # What each person last showed before going offline, so friends see where they left off.
+        # Memory only: gone on restart, and never kept for someone who looked offline.
+        self.last: dict[int, dict[str, Any]] = {}
 
     def online(self, user_id: int) -> bool:
         return bool(self.sockets.get(user_id))
@@ -329,6 +388,7 @@ def friend_view(row: sqlite3.Row) -> dict[str, Any]:
         "online": online,
         "lastSeen": (row["last_seen"] or 0) * 1000,
         "presence": hub.presence.get(row["id"]) if online else None,
+        "lastPresence": None if online else hub.last.get(row["id"]),
     }
 
 
@@ -341,7 +401,14 @@ def message_view(row: sqlite3.Row, s: Store) -> dict[str, Any]:
         "to": recipient["login"] if recipient else None,
         "text": row["body"],
         "createdAt": row["created_at"],
+        "file": file_view(s.get_file(row["file_id"])) if row["file_id"] else None,
     }
+
+
+def file_view(row: sqlite3.Row | None) -> dict[str, Any] | None:
+    if row is None:
+        return None
+    return {"id": row["id"], "name": row["name"], "mime": row["mime"], "size": row["size"]}
 
 
 async def notify_friends(user_id: int) -> None:
@@ -390,6 +457,8 @@ def clean_presence(raw: Any) -> dict[str, Any] | None:
             "costUsd": num(tokens.get("costUsd")),
             "today": num(tokens.get("today")),
             "todayCostUsd": num(tokens.get("todayCostUsd")),
+            "week": num(tokens.get("week")),
+            "weekCostUsd": num(tokens.get("weekCostUsd")),
             "byAgent": [
                 {"agent": str(x.get("agent", ""))[:32], "total": num(x.get("total"))}
                 for x in (tokens.get("byAgent") or [])[:20]
@@ -399,6 +468,12 @@ def clean_presence(raw: Any) -> dict[str, Any] | None:
     status = raw.get("status")
     if isinstance(status, str):
         out["status"] = status[:16]
+    text = raw.get("statusText")
+    if isinstance(text, str) and text.strip():
+        out["statusText"] = text.strip()[:MAX_STATUS_TEXT]
+        until = raw.get("statusUntil")
+        if isinstance(until, (int, float)) and until > 0:
+            out["statusUntil"] = int(until)
     return out
 
 
@@ -496,6 +571,83 @@ def logout(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     return {"ok": True}
 
 
+def _user(authorization: str | None) -> sqlite3.Row:
+    user = get_store().user_for_token(_bearer(authorization))
+    if user is None:
+        raise HTTPException(401, "Session expired")
+    return user
+
+
+def _safe_name(raw: str | None) -> str:
+    from urllib.parse import unquote
+
+    name = unquote(raw or "").replace("/", "_").replace("\\", "_").strip()
+    name = "".join(ch for ch in name if ch.isprintable())
+    return name[:MAX_FILE_NAME] or "arquivo"
+
+
+@app.post("/api/files")
+async def upload_file(
+    request: Request,
+    to: str,
+    authorization: str | None = Header(default=None),
+    x_file_name: str | None = Header(default=None),
+) -> dict[str, Any]:
+    """Raw body upload for one friend's chat. The message that uses it comes over the socket."""
+    me_row = _user(authorization)
+    s = get_store()
+    if not LOGIN_RE.match(to):
+        raise HTTPException(400, "Bad login")
+    other = s.user_by_login(to)
+    if other is None or not s.are_friends(me_row["id"], other["id"]):
+        raise HTTPException(403, "Not friends")
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > MAX_FILE_BYTES:
+        raise HTTPException(413, "File too large")
+    if s.bytes_used(me_row["id"]) >= MAX_USER_FILES_BYTES:
+        raise HTTPException(507, "Upload quota used up")
+
+    file_id = secrets.token_urlsafe(24)
+    path = s.file_path(file_id)
+    size = 0
+    try:
+        with open(path, "wb") as out:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_FILE_BYTES:
+                    raise HTTPException(413, "File too large")
+                out.write(chunk)
+    except BaseException:
+        if os.path.exists(path):
+            os.remove(path)
+        raise
+    if size == 0:
+        os.remove(path)
+        raise HTTPException(400, "Empty file")
+    mime = (request.headers.get("content-type") or "application/octet-stream").split(";")[0]
+    mime = mime.strip().lower()[:100] or "application/octet-stream"
+    row = s.add_file(file_id, me_row["id"], other["id"], _safe_name(x_file_name), mime, size)
+    return file_view(row)
+
+
+@app.get("/api/files/{file_id}")
+def download_file(file_id: str, authorization: str | None = Header(default=None)) -> FileResponse:
+    me_row = _user(authorization)
+    s = get_store()
+    row = s.get_file(file_id) if FILE_ID_RE.match(file_id) else None
+    if row is None or me_row["id"] not in (row["owner"], row["recipient"]):
+        raise HTTPException(404, "Not found")
+    inline = row["mime"].startswith(INLINE_KINDS)
+    return FileResponse(
+        s.file_path(row["id"]),
+        # Unknown types are served as plain bytes so nothing renders as a page.
+        media_type=row["mime"] if inline else "application/octet-stream",
+        filename=row["name"],
+        content_disposition_type="inline" if inline else "attachment",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400"},
+    )
+
+
 # ---------------------------------------------------------------- WebSocket
 
 
@@ -528,6 +680,8 @@ async def handle_frame(user_id: int, msg: dict[str, Any], ws: WebSocket) -> None
             await ws.send_text(json.dumps({"type": "error", "code": "presence_too_large"}))
             return
         hub.presence[user_id] = cleaned
+        if cleaned.get("status") == "invisible":
+            hub.last.pop(user_id, None)
         await notify_friends(user_id)
         return
 
@@ -587,12 +741,25 @@ async def handle_frame(user_id: int, msg: dict[str, Any], ws: WebSocket) -> None
 
         if kind == "chat_send":
             text = str(msg.get("text") or "").strip()
-            if not text:
+            file_id = msg.get("fileId")
+            if file_id is not None:
+                upload = s.get_file(str(file_id)) if FILE_ID_RE.match(str(file_id)) else None
+                # Only an unused upload of this sender, made for this chat.
+                if (
+                    upload is None
+                    or upload["owner"] != user_id
+                    or upload["recipient"] != other["id"]
+                    or upload["message_id"] is not None
+                ):
+                    await ws.send_text(json.dumps({"type": "error", "code": "bad_file", "ref": kind}))
+                    return
+                file_id = upload["id"]
+            if not text and not file_id:
                 return
             if len(text) > MAX_CHAT_CHARS:
                 await ws.send_text(json.dumps({"type": "error", "code": "too_long", "ref": kind}))
                 return
-            row = s.add_message(user_id, other["id"], text)
+            row = s.add_message(user_id, other["id"], text, file_id)
             view = message_view(row, s)
             client_id = msg.get("clientId")
             await hub.send(user_id, {"type": "chat_message", "message": view, "clientId": client_id})
@@ -678,6 +845,10 @@ async def socket(ws: WebSocket) -> None:
         hub.sockets[user_id].discard(ws)
         if not hub.sockets[user_id]:
             hub.sockets.pop(user_id, None)
-            hub.presence.pop(user_id, None)
+            last = hub.presence.pop(user_id, None)
+            if last and last.get("status") != "invisible":
+                hub.last[user_id] = {**last, "at": int(time.time() * 1000)}
+            else:
+                hub.last.pop(user_id, None)
             s.touch(user_id)
             await notify_friends(user_id)

@@ -1,5 +1,5 @@
 import { getStorageNamespace } from '../storageNamespace'
-import type { FriendUser } from './types'
+import type { ChatFile, FriendUser } from './types'
 
 /** The friends server. It is also listed in the CSP `connect-src` of `tauri.conf.json`. */
 export const FRIENDS_SERVER = 'https://alethe.nextprospect.com.br'
@@ -64,3 +64,58 @@ export const pollDeviceSignIn = (deviceCode: string) =>
 
 export const signOutFriends = (token: string) =>
   post<{ ok: boolean }>('/api/auth/logout', undefined, token).catch(() => undefined)
+
+/** Biggest attachment the server takes. */
+export const MAX_CHAT_FILE_BYTES = 25 * 1024 * 1024
+
+export class UploadError extends Error {
+  constructor(readonly code: 'fileTooLarge' | 'quotaFull' | 'uploadFailed') {
+    super(code)
+  }
+}
+
+/** Uploads one attachment for the chat with `to`; the message that carries it goes over the socket. */
+export async function uploadChatFile(
+  token: string,
+  to: string,
+  file: Blob,
+  name: string,
+): Promise<ChatFile> {
+  if (file.size > MAX_CHAT_FILE_BYTES) throw new UploadError('fileTooLarge')
+  let response: Response
+  try {
+    response = await fetch(`${FRIENDS_SERVER}/api/files?to=${encodeURIComponent(to)}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': file.type || 'application/octet-stream',
+        'X-File-Name': encodeURIComponent(name),
+      },
+      body: file,
+    })
+  } catch {
+    throw new UploadError('uploadFailed')
+  }
+  if (response.status === 413) throw new UploadError('fileTooLarge')
+  if (response.status === 507) throw new UploadError('quotaFull')
+  if (!response.ok) throw new UploadError('uploadFailed')
+  return (await response.json()) as ChatFile
+}
+
+const fileUrls = new Map<string, Promise<string>>()
+
+/** A blob: URL for an attachment, fetched once per app run. */
+export function chatFileUrl(token: string, id: string): Promise<string> {
+  let url = fileUrls.get(id)
+  if (!url) {
+    url = fetch(`${FRIENDS_SERVER}/api/files/${encodeURIComponent(id)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then(async (response) => {
+      if (!response.ok) throw new Error(`${response.status}`)
+      return URL.createObjectURL(await response.blob())
+    })
+    url.catch(() => fileUrls.delete(id))
+    fileUrls.set(id, url)
+  }
+  return url
+}

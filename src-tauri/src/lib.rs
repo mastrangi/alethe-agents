@@ -31,6 +31,7 @@ mod discord_presence;
 mod economy_agents;
 mod event_bus;
 mod filesystem;
+mod friends_files;
 mod ghostty_bridge;
 #[cfg(all(target_os = "macos", ghostty_linked))]
 mod ghostty_ffi;
@@ -96,6 +97,7 @@ mod spotify;
 mod stats;
 mod supervisor;
 mod telemetry;
+mod token_history;
 mod tts;
 mod tts_local;
 mod voice_providers;
@@ -600,6 +602,8 @@ pub fn run() {
             openrouter_usage::openrouter_set_management_key,
             openrouter_usage::openrouter_delete_management_key,
             agent_cost::get_session_cost,
+            token_history::get_token_history,
+            friends_files::save_friend_file,
             agent_cost::get_transcript_cost,
             agent_cost::get_model_pricing,
             agent_cost::get_opencode_usage_summary,

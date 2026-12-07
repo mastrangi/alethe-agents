@@ -8,6 +8,14 @@ export function normalizeFriendsSharing(raw: unknown): FriendsSharing {
   return {
     shareOnline: value.shareOnline !== false,
     shareTokens: value.shareTokens !== false,
+    shareAllProjects: value.shareAllProjects === true,
     sharedProjectIds: [...new Set(ids)].slice(0, 200),
+    statusText: typeof value.statusText === 'string' ? value.statusText.slice(0, 80) : '',
+    statusUntil:
+      typeof value.statusUntil === 'number' && Number.isFinite(value.statusUntil)
+        ? value.statusUntil
+        : null,
+    notifyMessages: value.notifyMessages !== false,
+    notifyOnline: value.notifyOnline !== false,
   }
 }

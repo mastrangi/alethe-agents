@@ -83,6 +83,26 @@ fn pricing_for(model: &str) -> Option<Pricing> {
     })
 }
 
+/// Price in USD of one Claude reply's usage, or `None` for a model without a known price.
+pub(crate) fn claude_cost_usd(
+    model: &str,
+    input: u64,
+    output: u64,
+    cache_read: u64,
+    cache_write_5m: u64,
+    cache_write_1h: u64,
+) -> Option<f64> {
+    let p = pricing_for(model)?;
+    Some(
+        (input as f64 * p.input
+            + output as f64 * p.output
+            + cache_read as f64 * p.cache_read
+            + cache_write_5m as f64 * p.cache_write_5m
+            + cache_write_1h as f64 * p.cache_write_1h)
+            / 1_000_000.0,
+    )
+}
+
 #[derive(Serialize, Default, Clone)]
 pub struct ModelCost {
     pub model: String,

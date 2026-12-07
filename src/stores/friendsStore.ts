@@ -7,10 +7,24 @@ import {
   readFriendsSession,
   signOutFriends,
   startDeviceSignIn,
+  uploadChatFile,
+  UploadError,
   writeFriendsSession,
 } from '../lib/friends/api'
-import type { ChatMessage, Friend, FriendUser, Presence, ServerFrame } from '../lib/friends/types'
+import { normalizeFriendsSharing } from '../lib/friends/sharing'
+import type { TokenSummary } from '../lib/friends/tokens'
+import type {
+  ChatFile,
+  ChatMessage,
+  Friend,
+  FriendUser,
+  Presence,
+  ServerFrame,
+} from '../lib/friends/types'
+import { getLocale, translate } from '../lib/i18n'
+import { notifyFriends } from '../lib/notifications'
 import { openInBrowser } from '../lib/tauri'
+import { useProjectsStore } from './projectsStore'
 
 export type FriendsConnection = 'signedOut' | 'connecting' | 'online' | 'offline'
 
@@ -19,7 +33,7 @@ export type ChatThread = {
   /** Older messages exist on the server. */
   hasMore: boolean
   loaded: boolean
-  pending: Array<{ clientId: string; text: string }>
+  pending: Array<{ clientId: string; text: string; fileName?: string }>
 }
 
 export type SignInFlow = {
@@ -42,6 +56,8 @@ type FriendsState = {
   signIn: SignInFlow | null
   /** Last problem worth showing, as an i18n key suffix (`friends.error.<code>`). */
   error: string | null
+  /** This person's own token totals, from the whole history on this machine. */
+  myTokens: TokenSummary | null
 
   init: () => void
   startSignIn: () => Promise<void>
@@ -51,6 +67,9 @@ type FriendsState = {
   respond: (login: string, accept: boolean) => void
   removeFriend: (login: string) => void
   sendChat: (login: string, text: string) => void
+  /** Uploads each file and sends it as its own message. */
+  sendFiles: (login: string, files: Array<{ blob: Blob; name: string }>) => Promise<void>
+  setMyTokens: (tokens: TokenSummary) => void
   loadHistory: (login: string, older?: boolean) => void
   setActiveChat: (login: string | null) => void
   publishPresence: (presence: Presence) => void
@@ -66,6 +85,24 @@ let backoffMs = 2000
 let signInRun = 0
 let lastPresence: string | null = null
 let clientSeq = 0
+const nextClientId = () => `c${Date.now()}-${++clientSeq}`
+/** Last "came online" notice per friend, so a flaky connection does not spam. */
+const onlineNoticeAt = new Map<string, number>()
+const ONLINE_NOTICE_GAP_MS = 10 * 60_000
+
+function friendsPrefs() {
+  return normalizeFriendsSharing(useProjectsStore.getState().preferences.friendsSharing)
+}
+
+/** What a notification says about a message: its text, or the kind of file it carries. */
+export function messagePreview(message: Pick<ChatMessage, 'text' | 'file'>): string {
+  if (message.text) return message.text.slice(0, 140)
+  const mime = message.file?.mime ?? ''
+  if (mime.startsWith('image/')) return translate(getLocale(), 'friends.preview.image')
+  if (mime.startsWith('audio/')) return translate(getLocale(), 'friends.preview.audio')
+  if (mime.startsWith('video/')) return translate(getLocale(), 'friends.preview.video')
+  return translate(getLocale(), 'friends.preview.file', { name: message.file?.name ?? '' })
+}
 
 function clearTimers() {
   if (reconnectTimer !== null) window.clearTimeout(reconnectTimer)
@@ -110,9 +147,26 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
         if (active) get().loadHistory(active)
         return
       }
-      case 'friend_update':
-        set((s) => ({ friends: { ...s.friends, [key(frame.friend.login)]: frame.friend } }))
+      case 'friend_update': {
+        const id = key(frame.friend.login)
+        const before = get().friends[id]
+        set((s) => ({ friends: { ...s.friends, [id]: frame.friend } }))
+        // Only a friend already known going from offline to online; not the first snapshot.
+        if (before && !before.online && frame.friend.online && friendsPrefs().notifyOnline) {
+          const now = Date.now()
+          if (now - (onlineNoticeAt.get(id) ?? 0) > ONLINE_NOTICE_GAP_MS) {
+            onlineNoticeAt.set(id, now)
+            void notifyFriends(
+              translate(getLocale(), 'friends.notify.onlineTitle', {
+                name: frame.friend.name || frame.friend.login,
+              }),
+              frame.friend.presence?.statusText ??
+                translate(getLocale(), 'friends.notify.onlineBody'),
+            )
+          }
+        }
         return
+      }
       case 'friend_removed':
         set((s) => {
           const friends = { ...s.friends }
@@ -163,6 +217,11 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
           }
         })
         if (!mine && get().activeChat === other) send({ type: 'chat_read', with: other })
+        const watching = get().activeChat === other && document.hasFocus()
+        if (!mine && !watching && friendsPrefs().notifyMessages) {
+          const friend = get().friends[other]
+          void notifyFriends(friend?.name || frame.message.from, messagePreview(frame.message))
+        }
         return
       }
       case 'chat_history': {
@@ -238,6 +297,7 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
     activeChat: null,
     signIn: null,
     error: null,
+    myTokens: null,
 
     init: () => {
       if (get().session || socket) return
@@ -335,7 +395,7 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
     sendChat: (login, text) => {
       const body = text.trim()
       if (!body) return
-      const clientId = `c${Date.now()}-${++clientSeq}`
+      const clientId = nextClientId()
       if (!send({ type: 'chat_send', to: login, text: body, clientId })) {
         set({ error: 'offline' })
         return
@@ -351,6 +411,38 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
         }
       })
     },
+
+    sendFiles: async (login, files) => {
+      const session = get().session
+      if (!session || get().connection !== 'online') {
+        set({ error: 'offline' })
+        return
+      }
+      const other = key(login)
+      const setPending = (update: (pending: ChatThread['pending']) => ChatThread['pending']) =>
+        set((s) => {
+          const thread = s.chats[other] ?? emptyThread()
+          return { chats: { ...s.chats, [other]: { ...thread, pending: update(thread.pending) } } }
+        })
+      for (const { blob, name } of files) {
+        const clientId = nextClientId()
+        setPending((pending) => [...pending, { clientId, text: '', fileName: name }])
+        let uploaded: ChatFile
+        try {
+          uploaded = await uploadChatFile(session.token, login, blob, name)
+        } catch (error) {
+          setPending((pending) => pending.filter((p) => p.clientId !== clientId))
+          set({ error: error instanceof UploadError ? error.code : 'uploadFailed' })
+          continue
+        }
+        if (!send({ type: 'chat_send', to: login, text: '', fileId: uploaded.id, clientId })) {
+          setPending((pending) => pending.filter((p) => p.clientId !== clientId))
+          set({ error: 'offline' })
+        }
+      }
+    },
+
+    setMyTokens: (tokens) => set({ myTokens: tokens }),
 
     loadHistory: (login, older = false) => {
       const thread = get().chats[key(login)]

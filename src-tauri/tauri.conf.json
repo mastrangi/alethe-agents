@@ -44,6 +44,7 @@
           "http://asset.localhost",
           "alethe-plugin:",
           "http://alethe-plugin.localhost",
+          "blob:",
           "http:",
           "https:"
         ],

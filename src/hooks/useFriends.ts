@@ -2,65 +2,63 @@ import { useEffect } from 'react'
 
 import { buildPresence } from '../lib/friends/presence'
 import { normalizeFriendsSharing } from '../lib/friends/sharing'
-import { loadLedger, recordObservations, saveLedger, summarizeLedger } from '../lib/tokenLedger'
-import { useAgentCostStore } from '../stores/agentCostStore'
+import { summarizeHistory, type TokenSummary } from '../lib/friends/tokens'
+import { getTokenHistory } from '../lib/tauri'
 import { useFriendsStore } from '../stores/friendsStore'
 import { useProjectsStore } from '../stores/projectsStore'
 import { useTerminalsStore } from '../stores/terminalsStore'
 
-const COST_REFRESH_MS = 60_000
+const TOKENS_REFRESH_MS = 5 * 60_000
 const PRESENCE_DEBOUNCE_MS = 1_500
 
 /**
- * Keeps the running token total and, when signed in to friends, the presence they see. Mounted
- * once at the app root.
+ * Keeps the token totals (read from the whole history on this machine) and, when signed in to
+ * friends, the presence they see. Mounted once at the app root.
  */
 export function useFriends(hydrated: boolean): void {
   useEffect(() => {
     if (!hydrated) return
 
-    let ledger = loadLedger()
-    const record = () => {
-      const entries = Object.values(useAgentCostStore.getState().byPtyId)
-      const next = recordObservations(
-        ledger,
-        entries
-          .filter((entry) => entry.cost)
-          .map((entry) => ({
-            agent: entry.agent,
-            sessionId: entry.sessionId,
-            totalTokens: entry.cost?.total_tokens ?? 0,
-            costUsd: entry.cost?.cost_usd ?? null,
-          })),
-      )
-      if (next !== ledger) {
-        ledger = next
-        saveLedger(ledger)
-        schedulePresence()
-      }
-    }
-
+    let tokens: TokenSummary | null = null
     let presenceTimer: number | null = null
+    let statusTimer: number | null = null
+    let disposed = false
+
     const publish = () => {
       presenceTimer = null
       const { projects, preferences } = useProjectsStore.getState()
+      const sharing = normalizeFriendsSharing(preferences.friendsSharing)
       useFriendsStore
         .getState()
         .publishPresence(
-          buildPresence(
-            projects,
-            useTerminalsStore.getState().byPtyId,
-            normalizeFriendsSharing(preferences.friendsSharing),
-            summarizeLedger(ledger),
-          ),
+          buildPresence(projects, useTerminalsStore.getState().byPtyId, sharing, tokens),
         )
+      // Take the status line down when it runs out, even if nothing else changes.
+      if (statusTimer !== null) window.clearTimeout(statusTimer)
+      statusTimer = null
+      const left = sharing.statusUntil !== null ? sharing.statusUntil - Date.now() : null
+      if (left !== null && left > 0 && left < 2 ** 31 - 1) {
+        statusTimer = window.setTimeout(schedulePresence, left + 1000)
+      }
     }
     const schedulePresence = () => {
       if (presenceTimer !== null) return
       presenceTimer = window.setTimeout(publish, PRESENCE_DEBOUNCE_MS)
     }
 
-    const unsubscribeCost = useAgentCostStore.subscribe(record)
+    const refreshTokens = async () => {
+      const accounts = useProjectsStore.getState().preferences.claudeAccounts ?? []
+      try {
+        const history = await getTokenHistory(accounts.map((account) => account.configDir))
+        if (disposed) return
+        tokens = summarizeHistory(history)
+        useFriendsStore.getState().setMyTokens(tokens)
+        schedulePresence()
+      } catch {
+        // Outside the desktop app, or the read failed: keep the last totals.
+      }
+    }
+
     const unsubscribeTerminals = useTerminalsStore.subscribe(schedulePresence)
     const unsubscribeProjects = useProjectsStore.subscribe((state, prev) => {
       if (state.projects !== prev.projects || state.preferences !== prev.preferences) {
@@ -74,18 +72,16 @@ export function useFriends(hydrated: boolean): void {
     // Built before connecting, so someone who hides their online status never shows up online.
     publish()
     useFriendsStore.getState().init()
-    void useAgentCostStore.getState().refresh()
-    const costTimer = window.setInterval(
-      () => void useAgentCostStore.getState().refresh(),
-      COST_REFRESH_MS,
-    )
+    void refreshTokens()
+    const tokensTimer = window.setInterval(() => void refreshTokens(), TOKENS_REFRESH_MS)
     return () => {
-      unsubscribeCost()
+      disposed = true
       unsubscribeTerminals()
       unsubscribeProjects()
       unsubscribeFriends()
-      window.clearInterval(costTimer)
+      window.clearInterval(tokensTimer)
       if (presenceTimer !== null) window.clearTimeout(presenceTimer)
+      if (statusTimer !== null) window.clearTimeout(statusTimer)
     }
   }, [hydrated])
 }

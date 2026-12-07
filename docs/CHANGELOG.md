@@ -13,12 +13,17 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 ### Added
 
 - **Usage of every Claude account.** Each extra Claude Code account gets its own card in the usage panel and its own lines under the Claude pill in the title bar, read from that account's own login. An account not used lately says its login expired instead of failing.
-- **Friends.** Sign in with GitHub from the Friends button in the sidebar, add friends by their
-  GitHub username, see who is online, chat, and see what each friend chose to share: the projects
-  they mark (by name, never by path), the agents open in them and their state, and the tokens they
-  spent inside Alethe (total, today and by agent). Your code, folders, prompts, conversations,
-  skills, MCP servers, memory and Claude logins never leave your machine. Turning "show that I am
-  online" off makes you look offline and shares nothing.
+- **Friends.** Open **Friends** in the sidebar and sign in with GitHub. Add friends by their
+  GitHub username, see who is online, write a status line ("focused on the app until 6pm") and
+  chat, sending photos (or pasting them), voice messages, videos and any file up to 25 MB. You get a
+  notification for a new message or when a friend comes online. Each friend shows what they chose
+  to share: the projects they mark, or all of them (by name, never by path), the agents open in
+  them and their state, and their tokens, counted over the whole Claude Code and Codex history on
+  their computer and put in human terms ("≈ 49× the whole Harry Potter series"). An offline friend
+  still shows where they left off, and a weekly ranking compares the tokens of the last 7 days.
+  Your code, folders, prompts, conversations, skills, MCP servers, memory and Claude logins never
+  leave your machine. Turning "show that I am online" off makes you look offline and shares
+  nothing.
 - **Several Claude Code accounts, kept apart.** Preferences → Terminal and agents → Claude Code
   accounts adds accounts by name and config folder. Each one runs Claude with its own
   `CLAUDE_CONFIG_DIR`, so its login, skills, memory and MCP servers never mix with the default

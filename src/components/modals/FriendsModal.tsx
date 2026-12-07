@@ -1,9 +1,37 @@
-import { Check, Copy, LogOut, Send, Settings2, UserMinus, UserPlus, Users, X } from 'lucide-react'
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  BookOpen,
+  Check,
+  Copy,
+  Download,
+  FileText,
+  LogOut,
+  Mic,
+  Paperclip,
+  Send,
+  Settings2,
+  Square,
+  Trophy,
+  UserMinus,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react'
+import {
+  type ClipboardEvent,
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 
-import type { Friend, FriendUser } from '../../lib/friends/types'
+import { saveFile } from '../../lib/dialog'
+import { chatFileUrl } from '../../lib/friends/api'
+import type { ChatFile, Friend, FriendUser, Presence } from '../../lib/friends/types'
 import { getLocale, intlLocale, type TFunction, useT } from '../../lib/i18n'
-import { openInBrowser, writeClipboardText } from '../../lib/tauri'
+import { openInBrowser, saveFriendFile, writeClipboardText } from '../../lib/tauri'
+import { compareToBooks } from '../../lib/tokenBooks'
 import { type ChatThread, useFriendsStore } from '../../stores/friendsStore'
 import { useProjectsStore } from '../../stores/projectsStore'
 import { useUiStore } from '../../stores/uiStore'
@@ -11,7 +39,8 @@ import controls from './controls.module.css'
 import styles from './FriendsModal.module.css'
 import { Modal } from './Modal'
 
-type View = { kind: 'friend'; login: string } | { kind: 'sharing' } | { kind: 'none' }
+type View =
+  { kind: 'friend'; login: string } | { kind: 'sharing' } | { kind: 'ranking' } | { kind: 'none' }
 
 const EMPTY_THREAD: ChatThread = { messages: [], hasMore: false, loaded: false, pending: [] }
 
@@ -30,6 +59,60 @@ function usd(value: number): string {
   }).format(value)
 }
 
+/** "≈ 2.3× the whole Harry Potter series", or nothing below a single token. */
+function BookLine({ tokens }: { tokens: number }) {
+  const t = useT()
+  const comparison = compareToBooks(tokens)
+  if (!comparison) return null
+  const times = new Intl.NumberFormat(intlLocale(getLocale()), {
+    maximumFractionDigits: comparison.times < 10 ? 1 : 0,
+  }).format(comparison.times)
+  const book = t(`friends.book.${comparison.book}` as Parameters<TFunction>[0])
+  return (
+    <p className={styles.bookLine}>
+      <BookOpen size={13} />
+      <span>
+        {comparison.times < 1
+          ? t('friends.bookFraction', {
+              pct: Math.max(1, Math.round(comparison.times * 100)),
+              book,
+            })
+          : t('friends.bookTimes', { times, book })}
+      </span>
+    </p>
+  )
+}
+
+/** "5 minutes ago", "in 2 hours"... */
+function relative(at: number): string {
+  const diff = at - Date.now()
+  const abs = Math.abs(diff)
+  const rtf = new Intl.RelativeTimeFormat(intlLocale(getLocale()), { numeric: 'auto' })
+  if (abs < 3_600_000) return rtf.format(Math.round(diff / 60_000), 'minute')
+  if (abs < 86_400_000) return rtf.format(Math.round(diff / 3_600_000), 'hour')
+  return rtf.format(Math.round(diff / 86_400_000), 'day')
+}
+
+function bytes(size: number): string {
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = size
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit += 1
+  }
+  return `${new Intl.NumberFormat(intlLocale(getLocale()), {
+    maximumFractionDigits: unit === 0 ? 0 : 1,
+  }).format(value)} ${units[unit]}`
+}
+
+/** The status line a friend wrote, while it has not expired. */
+function activeStatus(presence: Presence | null | undefined, now = Date.now()): string | null {
+  if (!presence?.statusText) return null
+  if (presence.statusUntil && presence.statusUntil <= now) return null
+  return presence.statusText
+}
+
 function time(at: number): string {
   return new Intl.DateTimeFormat(intlLocale(getLocale()), {
     hour: '2-digit',
@@ -42,12 +125,7 @@ function lastSeen(t: TFunction, friend: Friend): string {
     return friend.presence?.status === 'working' ? t('friends.working') : t('friends.online')
   }
   if (!friend.lastSeen) return t('friends.offline')
-  return t('friends.lastSeen', {
-    when: new Intl.DateTimeFormat(intlLocale(getLocale()), {
-      dateStyle: 'short',
-      timeStyle: 'short',
-    }).format(friend.lastSeen),
-  })
+  return t('friends.lastSeen', { when: relative(friend.lastSeen) })
 }
 
 function Avatar({ user, size = 28 }: { user: FriendUser; size?: number }) {
@@ -103,6 +181,12 @@ function ErrorBanner({ code }: { code: string }) {
     'too_long',
     'rate_limited',
     'too_many',
+    'fileTooLarge',
+    'quotaFull',
+    'uploadFailed',
+    'downloadFailed',
+    'bad_file',
+    'micUnavailable',
   ]
   const message = known.includes(code)
     ? t(`friends.error.${code}` as Parameters<TFunction>[0])
@@ -225,12 +309,17 @@ function SignedIn() {
       <aside className={styles.side}>
         <div className={styles.me}>
           {me ? <Avatar user={me} size={26} /> : null}
-          <span className={styles.meName}>
+          <button
+            type="button"
+            className={styles.meName}
+            onClick={() => select({ kind: 'none' })}
+            title={t('friends.youTitle')}
+          >
             <strong>{me?.name || me?.login}</strong>
             <span className={styles.connection} data-state={connection}>
               {t(`friends.connection.${connection}` as Parameters<TFunction>[0])}
             </span>
-          </span>
+          </button>
           <button
             type="button"
             className={controls.iconBtnSm}
@@ -269,6 +358,20 @@ function SignedIn() {
             <UserPlus size={14} />
           </button>
         </form>
+
+        <button
+          type="button"
+          className={`${styles.friend} ${view.kind === 'ranking' ? styles.friendActive : ''}`}
+          onClick={() => select({ kind: 'ranking' })}
+        >
+          <span className={styles.rankIcon}>
+            <Trophy size={15} />
+          </span>
+          <span className={styles.friendText}>
+            <strong>{t('friends.ranking.title')}</strong>
+            <span>{t('friends.ranking.subtitle')}</span>
+          </span>
+        </button>
 
         {incoming.length > 0 ? (
           <section className={styles.group}>
@@ -328,6 +431,7 @@ function SignedIn() {
             const active =
               view.kind === 'friend' && view.login.toLowerCase() === friend.login.toLowerCase()
             const count = unread[friend.login.toLowerCase()] ?? 0
+            const status = friend.online ? activeStatus(friend.presence) : null
             return (
               <button
                 key={friend.login}
@@ -344,7 +448,7 @@ function SignedIn() {
                 </span>
                 <span className={styles.friendText}>
                   <strong>{friend.name || friend.login}</strong>
-                  <span>{lastSeen(t, friend)}</span>
+                  <span>{status ?? lastSeen(t, friend)}</span>
                 </span>
                 {count > 0 ? <span className={styles.badge}>{count}</span> : null}
               </button>
@@ -356,6 +460,8 @@ function SignedIn() {
       <section className={styles.main}>
         {view.kind === 'sharing' ? (
           <SharingSettings />
+        ) : view.kind === 'ranking' ? (
+          <Ranking onPick={(login) => select({ kind: 'friend', login })} />
         ) : selected ? (
           <FriendDetail
             friend={selected}
@@ -365,18 +471,57 @@ function SignedIn() {
             }}
           />
         ) : (
-          <div className={styles.center}>
-            <p className={styles.muted}>{t('friends.pickOne')}</p>
-          </div>
+          <MyOverview onOpenSharing={() => select({ kind: 'sharing' })} />
         )}
       </section>
     </div>
   )
 }
 
+function TokenStats({ tokens }: { tokens: NonNullable<Presence['tokens']> }) {
+  const t = useT()
+  return (
+    <>
+      <div className={styles.stats}>
+        <div className={styles.stat}>
+          <span>{t('friends.tokensTotal')}</span>
+          <strong>{compact(tokens.total)}</strong>
+          <em>{usd(tokens.costUsd)}</em>
+        </div>
+        {typeof tokens.week === 'number' ? (
+          <div className={styles.stat}>
+            <span>{t('friends.tokensWeek')}</span>
+            <strong>{compact(tokens.week)}</strong>
+            <em>{t('friends.tokensTodayShort', { n: compact(tokens.today) })}</em>
+          </div>
+        ) : (
+          <div className={styles.stat}>
+            <span>{t('friends.tokensToday')}</span>
+            <strong>{compact(tokens.today)}</strong>
+            <em>{usd(tokens.todayCostUsd)}</em>
+          </div>
+        )}
+        <div className={styles.stat}>
+          <span>{t('friends.tokensByAgent')}</span>
+          <span className={styles.byAgent}>
+            {tokens.byAgent.slice(0, 3).map((row) => (
+              <span key={row.agent}>
+                {row.agent} <strong>{compact(row.total)}</strong>
+              </span>
+            ))}
+          </span>
+        </div>
+      </div>
+      <BookLine tokens={tokens.total} />
+    </>
+  )
+}
+
 function FriendDetail({ friend, onRemove }: { friend: Friend; onRemove: () => void }) {
   const t = useT()
-  const presence = friend.online ? friend.presence : null
+  // Offline, the server still has what they showed right before leaving (memory only).
+  const shown = friend.online ? friend.presence : (friend.lastPresence ?? null)
+  const status = friend.online ? activeStatus(friend.presence) : null
   const [confirmRemove, setConfirmRemove] = useState(false)
   return (
     <div className={styles.detail}>
@@ -419,40 +564,24 @@ function FriendDetail({ friend, onRemove }: { friend: Friend; onRemove: () => vo
         )}
       </header>
 
-      <div className={styles.stats}>
-        {presence?.tokens ? (
-          <>
-            <div className={styles.stat}>
-              <span>{t('friends.tokensTotal')}</span>
-              <strong>{compact(presence.tokens.total)}</strong>
-              <em>{usd(presence.tokens.costUsd)}</em>
-            </div>
-            <div className={styles.stat}>
-              <span>{t('friends.tokensToday')}</span>
-              <strong>{compact(presence.tokens.today)}</strong>
-              <em>{usd(presence.tokens.todayCostUsd)}</em>
-            </div>
-            <div className={styles.stat}>
-              <span>{t('friends.tokensByAgent')}</span>
-              <span className={styles.byAgent}>
-                {presence.tokens.byAgent.slice(0, 3).map((row) => (
-                  <span key={row.agent}>
-                    {row.agent} <strong>{compact(row.total)}</strong>
-                  </span>
-                ))}
-              </span>
-            </div>
-          </>
-        ) : (
-          <p className={styles.muted}>
-            {friend.online ? t('friends.tokensHidden') : t('friends.offlineNoData')}
-          </p>
-        )}
-      </div>
+      {status ? <p className={styles.statusLine}>{status}</p> : null}
+      {!friend.online && friend.lastPresence ? (
+        <p className={styles.muted}>
+          {t('friends.lastState', { when: relative(friend.lastPresence.at) })}
+        </p>
+      ) : null}
 
-      {presence?.projects && presence.projects.length > 0 ? (
-        <div className={styles.projects}>
-          {presence.projects.map((project) => (
+      {shown?.tokens ? (
+        <TokenStats tokens={shown.tokens} />
+      ) : (
+        <p className={styles.muted}>
+          {shown ? t('friends.tokensHidden') : t('friends.offlineNoData')}
+        </p>
+      )}
+
+      {shown?.projects && shown.projects.length > 0 ? (
+        <div className={styles.projects} data-stale={friend.online ? undefined : true}>
+          {shown.projects.map((project) => (
             <div key={project.name} className={styles.project}>
               <strong>{project.name}</strong>
               {project.agents.length === 0 ? (
@@ -469,6 +598,8 @@ function FriendDetail({ friend, onRemove }: { friend: Friend; onRemove: () => vo
             </div>
           ))}
         </div>
+      ) : shown ? (
+        <p className={styles.muted}>{t('friends.noProjectsShared', { login: friend.login })}</p>
       ) : null}
 
       <Chat login={friend.login} />
@@ -476,14 +607,83 @@ function FriendDetail({ friend, onRemove }: { friend: Friend; onRemove: () => vo
   )
 }
 
+const MAX_RECORDING_MS = 5 * 60_000
+
+function audioFileName(mime: string): string {
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:T]/g, '')
+  return `audio-${stamp}.${mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm'}`
+}
+
+/** Records a voice message with the webview's microphone. */
+function useVoiceRecorder(onDone: (blob: Blob) => void) {
+  const [recording, setRecording] = useState(false)
+  const [elapsed, setElapsed] = useState(0)
+  const recorder = useRef<MediaRecorder | null>(null)
+  const cancelled = useRef(false)
+  const doneRef = useRef(onDone)
+  doneRef.current = onDone
+
+  const stop = useCallback((cancel = false) => {
+    cancelled.current = cancel
+    if (recorder.current?.state === 'recording') recorder.current.stop()
+    recorder.current = null
+  }, [])
+
+  const start = useCallback(async () => {
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch {
+      useFriendsStore.setState({ error: 'micUnavailable' })
+      return
+    }
+    const mime =
+      ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'].find((type) =>
+        MediaRecorder.isTypeSupported(type),
+      ) ?? ''
+    const media = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined)
+    const chunks: Blob[] = []
+    const startedAt = Date.now()
+    const tick = window.setInterval(() => {
+      const ms = Date.now() - startedAt
+      setElapsed(ms)
+      if (ms >= MAX_RECORDING_MS) stop()
+    }, 250)
+    cancelled.current = false
+    media.ondataavailable = (event) => {
+      if (event.data.size > 0) chunks.push(event.data)
+    }
+    media.onstop = () => {
+      window.clearInterval(tick)
+      stream.getTracks().forEach((track) => track.stop())
+      setRecording(false)
+      setElapsed(0)
+      if (!cancelled.current && chunks.length > 0) {
+        doneRef.current(new Blob(chunks, { type: media.mimeType || mime || 'audio/webm' }))
+      }
+    }
+    media.start()
+    recorder.current = media
+    setRecording(true)
+  }, [stop])
+
+  useEffect(() => () => stop(true), [stop])
+  return { recording, elapsed, start, stop }
+}
+
 function Chat({ login }: { login: string }) {
   const t = useT()
   const me = useFriendsStore((s) => s.me)
   const thread = useFriendsStore((s) => s.chats[login.toLowerCase()] ?? EMPTY_THREAD)
   const sendChat = useFriendsStore((s) => s.sendChat)
+  const sendFiles = useFriendsStore((s) => s.sendFiles)
   const loadHistory = useFriendsStore((s) => s.loadHistory)
   const [text, setText] = useState('')
   const endRef = useRef<HTMLDivElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const voice = useVoiceRecorder((blob) => {
+    void sendFiles(login, [{ blob, name: audioFileName(blob.type) }])
+  })
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: 'end' })
@@ -495,6 +695,31 @@ function Chat({ login }: { login: string }) {
     sendChat(login, text)
     setText('')
   }
+
+  const sendPicked = (files: File[]) => {
+    if (files.length === 0) return
+    void sendFiles(
+      login,
+      files.map((file) => ({ blob: file, name: file.name || 'file' })),
+    )
+  }
+
+  const paste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = [...event.clipboardData.files]
+    if (files.length === 0) return
+    event.preventDefault()
+    sendPicked(
+      files.map((file) =>
+        file.name && file.name !== 'image.png'
+          ? file
+          : new File([file], `image-${Date.now()}.${file.type.split('/')[1] || 'png'}`, {
+              type: file.type,
+            }),
+      ),
+    )
+  }
+
+  const seconds = Math.floor(voice.elapsed / 1000)
 
   return (
     <div className={styles.chat}>
@@ -515,7 +740,8 @@ function Chat({ login }: { login: string }) {
           const mine = me ? message.from.toLowerCase() === me.login.toLowerCase() : false
           return (
             <div key={message.id} className={`${styles.message} ${mine ? styles.mine : ''}`}>
-              <span className={styles.bubble}>{message.text}</span>
+              {message.file ? <Attachment file={message.file} /> : null}
+              {message.text ? <span className={styles.bubble}>{message.text}</span> : null}
               <span className={styles.time}>{time(message.createdAt)}</span>
             </div>
           )
@@ -525,34 +751,282 @@ function Chat({ login }: { login: string }) {
             key={pending.clientId}
             className={`${styles.message} ${styles.mine} ${styles.sending}`}
           >
-            <span className={styles.bubble}>{pending.text}</span>
+            <span className={styles.bubble}>
+              {pending.fileName ? t('friends.uploading', { name: pending.fileName }) : pending.text}
+            </span>
           </div>
         ))}
         <div ref={endRef} />
       </div>
       <form className={styles.composer} onSubmit={submit}>
-        <textarea
-          className={controls.input}
-          value={text}
-          rows={1}
-          maxLength={4000}
-          placeholder={t('friends.messagePlaceholder')}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault()
-              submit(event)
-            }
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            sendPicked([...(event.target.files ?? [])])
+            event.target.value = ''
           }}
         />
-        <button
-          type="submit"
-          className={`${controls.btn} ${controls.btnPrimary} ${controls.btnSm}`}
-          aria-label={t('friends.send')}
-        >
-          <Send size={13} />
-        </button>
+        {voice.recording ? (
+          <>
+            <span className={styles.recording}>
+              <span className={styles.recordingDot} />
+              {t('friends.recording', {
+                time: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+              })}
+            </span>
+            <button
+              type="button"
+              className={controls.iconBtnSm}
+              onClick={() => voice.stop(true)}
+              title={t('common.cancel')}
+              aria-label={t('common.cancel')}
+            >
+              <X size={14} />
+            </button>
+            <button
+              type="button"
+              className={`${controls.btn} ${controls.btnPrimary} ${controls.btnSm}`}
+              onClick={() => voice.stop()}
+              title={t('friends.sendAudio')}
+              aria-label={t('friends.sendAudio')}
+            >
+              <Square size={12} />
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              className={controls.iconBtnSm}
+              onClick={() => fileInput.current?.click()}
+              title={t('friends.attach')}
+              aria-label={t('friends.attach')}
+            >
+              <Paperclip size={14} />
+            </button>
+            <textarea
+              className={controls.input}
+              value={text}
+              rows={1}
+              maxLength={4000}
+              placeholder={t('friends.messagePlaceholder')}
+              onChange={(event) => setText(event.target.value)}
+              onPaste={paste}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  submit(event)
+                }
+              }}
+            />
+            {text.trim() ? (
+              <button
+                type="submit"
+                className={`${controls.btn} ${controls.btnPrimary} ${controls.btnSm}`}
+                aria-label={t('friends.send')}
+              >
+                <Send size={13} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={controls.iconBtnSm}
+                onClick={() => void voice.start()}
+                title={t('friends.recordAudio')}
+                aria-label={t('friends.recordAudio')}
+              >
+                <Mic size={14} />
+              </button>
+            )}
+          </>
+        )}
       </form>
+    </div>
+  )
+}
+
+/** One attachment in the chat: images, audio and video play inline; anything else downloads. */
+function Attachment({ file }: { file: ChatFile }) {
+  const t = useT()
+  const token = useFriendsStore((s) => s.session?.token)
+  const kind = file.mime.startsWith('image/')
+    ? 'image'
+    : file.mime.startsWith('audio/')
+      ? 'audio'
+      : file.mime.startsWith('video/')
+        ? 'video'
+        : 'file'
+  const [url, setUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [zoom, setZoom] = useState(false)
+
+  useEffect(() => {
+    if (kind === 'file' || !token) return
+    let live = true
+    chatFileUrl(token, file.id).then(
+      (value) => {
+        if (live) setUrl(value)
+      },
+      () => {
+        if (live) setFailed(true)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [file.id, kind, token])
+
+  const save = async () => {
+    if (!token) return
+    const path = await saveFile({ title: t('friends.saveFile'), defaultPath: file.name })
+    if (!path) return
+    try {
+      await saveFriendFile(file.id, token, path)
+    } catch {
+      useFriendsStore.setState({ error: 'downloadFailed' })
+    }
+  }
+
+  const saveButton = (
+    <button
+      type="button"
+      className={controls.iconBtnSm}
+      onClick={() => void save()}
+      title={t('friends.saveFile')}
+      aria-label={t('friends.saveFile')}
+    >
+      <Download size={13} />
+    </button>
+  )
+
+  if (kind === 'file' || failed) {
+    return (
+      <span className={styles.fileChip}>
+        <FileText size={16} />
+        <span className={styles.fileMeta}>
+          <strong>{file.name}</strong>
+          <span>{bytes(file.size)}</span>
+        </span>
+        {saveButton}
+      </span>
+    )
+  }
+
+  if (!url) {
+    return <span className={styles.attachmentLoading}>{t('friends.loadingFile')}</span>
+  }
+
+  return (
+    <span className={styles.attachment}>
+      {kind === 'image' ? (
+        <button type="button" className={styles.imageThumb} onClick={() => setZoom(true)}>
+          <img src={url} alt={file.name} />
+        </button>
+      ) : kind === 'audio' ? (
+        <audio className={styles.audio} controls src={url} preload="metadata" />
+      ) : (
+        <video className={styles.video} controls src={url} preload="metadata" />
+      )}
+      {saveButton}
+      {zoom ? (
+        <div
+          className={styles.lightbox}
+          role="dialog"
+          aria-label={file.name}
+          onClick={() => setZoom(false)}
+        >
+          <img src={url} alt={file.name} />
+        </div>
+      ) : null}
+    </span>
+  )
+}
+
+type RankRow = {
+  login: string
+  user: FriendUser
+  week: number | null
+  me: boolean
+  online: boolean
+}
+
+/** This week's tokens, the person and every friend who shares them, biggest first. */
+function Ranking({ onPick }: { onPick: (login: string) => void }) {
+  const t = useT()
+  const me = useFriendsStore((s) => s.me)
+  const myTokens = useFriendsStore((s) => s.myTokens)
+  const shareTokens = useProjectsStore((s) => s.preferences.friendsSharing.shareTokens)
+  const friendsMap = useFriendsStore((s) => s.friends)
+
+  const rows = useMemo(() => {
+    const list: RankRow[] = Object.values(friendsMap).map((friend) => {
+      const tokens = (friend.online ? friend.presence : friend.lastPresence)?.tokens
+      return {
+        login: friend.login,
+        user: friend,
+        week: typeof tokens?.week === 'number' ? tokens.week : null,
+        me: false,
+        online: friend.online,
+      }
+    })
+    if (me) {
+      list.push({
+        login: me.login,
+        user: me,
+        week: shareTokens && myTokens ? myTokens.week : null,
+        me: true,
+        online: true,
+      })
+    }
+    return list.sort(
+      (a, b) => (b.week ?? -1) - (a.week ?? -1) || a.user.login.localeCompare(b.user.login),
+    )
+  }, [friendsMap, me, myTokens, shareTokens])
+
+  const top = Math.max(1, ...rows.map((row) => row.week ?? 0))
+  let place = 0
+
+  return (
+    <div className={styles.overview}>
+      <h3 className={styles.centerTitle}>{t('friends.ranking.title')}</h3>
+      <p className={styles.muted}>{t('friends.ranking.body')}</p>
+      <ol className={styles.ranking}>
+        {rows.map((row) => {
+          if (row.week !== null) place += 1
+          return (
+            <li key={row.login}>
+              <button
+                type="button"
+                className={styles.rankRow}
+                data-me={row.me || undefined}
+                disabled={row.me}
+                onClick={() => onPick(row.login)}
+              >
+                <span className={styles.rankPlace}>{row.week !== null ? place : '–'}</span>
+                <Avatar user={row.user} size={24} />
+                <span className={styles.rankBody}>
+                  <span className={styles.rankName}>
+                    <strong>
+                      {row.me ? t('friends.ranking.you') : row.user.name || row.login}
+                    </strong>
+                    <span>
+                      {row.week !== null ? compact(row.week) : t('friends.ranking.noData')}
+                    </span>
+                  </span>
+                  {row.week !== null ? (
+                    <span className={styles.rankBar}>
+                      <span style={{ width: `${(row.week / top) * 100}%` }} />
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
     </div>
   )
 }
@@ -587,14 +1061,42 @@ function SharingSettings() {
         />
         <span>{t('friends.shareTokens')}</span>
       </label>
+
+      <h4 className={styles.groupTitle}>{t('friends.notifyTitle')}</h4>
+      <label className={styles.toggle}>
+        <input
+          type="checkbox"
+          checked={sharing.notifyMessages}
+          onChange={(event) => update({ notifyMessages: event.target.checked })}
+        />
+        <span>{t('friends.notifyMessages')}</span>
+      </label>
+      <label className={styles.toggle}>
+        <input
+          type="checkbox"
+          checked={sharing.notifyOnline}
+          onChange={(event) => update({ notifyOnline: event.target.checked })}
+        />
+        <span>{t('friends.notifyOnline')}</span>
+      </label>
+
       <h4 className={styles.groupTitle}>{t('friends.shareProjects')}</h4>
+      <label className={styles.toggle}>
+        <input
+          type="checkbox"
+          checked={sharing.shareAllProjects}
+          disabled={!sharing.shareOnline}
+          onChange={(event) => update({ shareAllProjects: event.target.checked })}
+        />
+        <span>{t('friends.shareAllProjects')}</span>
+      </label>
       <div className={styles.projectChecks}>
         {projects.map((project) => (
           <label key={project.id} className={styles.toggle}>
             <input
               type="checkbox"
-              checked={shared.has(project.id)}
-              disabled={!sharing.shareOnline}
+              checked={sharing.shareAllProjects || shared.has(project.id)}
+              disabled={!sharing.shareOnline || sharing.shareAllProjects}
               onChange={(event) => {
                 const ids = new Set(sharing.sharedProjectIds)
                 if (event.target.checked) ids.add(project.id)
@@ -607,6 +1109,150 @@ function SharingSettings() {
         ))}
       </div>
       <p className={styles.muted}>{t('friends.privacyNever')}</p>
+    </div>
+  )
+}
+
+const STATUS_DURATIONS = [
+  { key: 'none', ms: null },
+  { key: 'h1', ms: 3_600_000 },
+  { key: 'h4', ms: 4 * 3_600_000 },
+  { key: 'today', ms: -1 },
+] as const
+
+function statusUntil(choice: (typeof STATUS_DURATIONS)[number]['ms']): number | null {
+  if (choice === null) return null
+  if (choice === -1) {
+    const end = new Date()
+    end.setHours(23, 59, 59, 0)
+    return end.getTime()
+  }
+  return Date.now() + choice
+}
+
+/** The line friends see under the name, with how long it stays. */
+function StatusEditor() {
+  const t = useT()
+  const sharing = useProjectsStore((s) => s.preferences.friendsSharing)
+  const setPreferences = useProjectsStore((s) => s.setPreferences)
+  const current = activeStatus({
+    statusText: sharing.statusText,
+    statusUntil: sharing.statusUntil ?? undefined,
+  })
+  const [draft, setDraft] = useState(current ?? '')
+  const [duration, setDuration] = useState<(typeof STATUS_DURATIONS)[number]['key']>('none')
+
+  const save = (event: FormEvent) => {
+    event.preventDefault()
+    const choice = STATUS_DURATIONS.find((d) => d.key === duration)?.ms ?? null
+    setPreferences({
+      friendsSharing: {
+        ...sharing,
+        statusText: draft.trim().slice(0, 80),
+        statusUntil: draft.trim() ? statusUntil(choice) : null,
+      },
+    })
+  }
+
+  const clear = () => {
+    setDraft('')
+    setPreferences({ friendsSharing: { ...sharing, statusText: '', statusUntil: null } })
+  }
+
+  return (
+    <form className={styles.statusEditor} onSubmit={save}>
+      <span className={styles.groupTitle}>{t('friends.status.title')}</span>
+      <div className={styles.row}>
+        <input
+          className={controls.input}
+          value={draft}
+          maxLength={80}
+          placeholder={t('friends.status.placeholder')}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <select
+          className={controls.input}
+          value={duration}
+          onChange={(event) =>
+            setDuration(event.target.value as (typeof STATUS_DURATIONS)[number]['key'])
+          }
+          aria-label={t('friends.status.duration')}
+        >
+          {STATUS_DURATIONS.map((d) => (
+            <option key={d.key} value={d.key}>
+              {t(`friends.status.for.${d.key}` as Parameters<TFunction>[0])}
+            </option>
+          ))}
+        </select>
+        <button type="submit" className={`${controls.btn} ${controls.btnSm}`}>
+          {t('friends.status.save')}
+        </button>
+        {current ? (
+          <button
+            type="button"
+            className={controls.iconBtnSm}
+            onClick={clear}
+            title={t('friends.status.clear')}
+            aria-label={t('friends.status.clear')}
+          >
+            <X size={14} />
+          </button>
+        ) : null}
+      </div>
+      {current && sharing.statusUntil ? (
+        <span className={styles.muted}>
+          {t('friends.status.until', { when: time(sharing.statusUntil) })}
+        </span>
+      ) : null}
+    </form>
+  )
+}
+
+/** What the person shares about themselves, shown until they pick a friend. */
+function MyOverview({ onOpenSharing }: { onOpenSharing: () => void }) {
+  const t = useT()
+  const sharing = useProjectsStore((s) => s.preferences.friendsSharing)
+  const friendCount = useFriendsStore((s) => Object.keys(s.friends).length)
+  const summary = useFriendsStore((s) => s.myTokens)
+  const sharesNoProject =
+    sharing.shareOnline && !sharing.shareAllProjects && sharing.sharedProjectIds.length === 0
+
+  return (
+    <div className={styles.overview}>
+      <h3 className={styles.centerTitle}>{t('friends.youTitle')}</h3>
+      <StatusEditor />
+      {summary ? (
+        <TokenStats tokens={summary} />
+      ) : (
+        <p className={styles.muted}>{t('friends.tokensLoading')}</p>
+      )}
+      <p className={styles.muted}>{t('friends.tokensSince')}</p>
+
+      {!sharing.shareOnline ? (
+        <div className={styles.notice}>
+          <span>{t('friends.noticeInvisible')}</span>
+          <button
+            type="button"
+            className={`${controls.btn} ${controls.btnSm}`}
+            onClick={onOpenSharing}
+          >
+            {t('friends.sharingTitle')}
+          </button>
+        </div>
+      ) : sharesNoProject ? (
+        <div className={styles.notice}>
+          <span>{t('friends.noticeNoProjects')}</span>
+          <button
+            type="button"
+            className={`${controls.btn} ${controls.btnSm}`}
+            onClick={onOpenSharing}
+          >
+            {t('friends.chooseProjects')}
+          </button>
+        </div>
+      ) : null}
+
+      <p className={styles.muted}>{friendCount > 0 ? t('friends.pickOne') : t('friends.empty')}</p>
     </div>
   )
 }

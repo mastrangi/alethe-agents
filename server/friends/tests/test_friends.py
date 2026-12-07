@@ -102,6 +102,9 @@ def test_friend_request_accept_presence_and_chat(env):
     ws_a.__exit__(None, None, None)
     offline = b.receive_json()
     assert offline["friend"]["online"] is False and offline["friend"]["presence"] is None
+    # ...but friends still see where they left off, with when.
+    last = offline["friend"]["lastPresence"]
+    assert last["projects"][0]["name"] == "app" and last["at"] > 0
     ws_b.__exit__(None, None, None)
 
 
@@ -187,3 +190,89 @@ def test_other_origins_get_no_cors(env):
     _, client, _ = env
     response = client.get("/api/health", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in response.headers
+
+
+def befriend(main, a_id, b_id):
+    main.store.request(a_id, b_id)
+    main.store.respond(b_id, a_id, True)
+
+
+def test_status_text_and_week_tokens_reach_friends(env):
+    main, client, make_user = env
+    ana = make_user("ana", 1)
+    bia = make_user("bia", 2)
+    befriend(main, main.store.user_by_login("ana")["id"], main.store.user_by_login("bia")["id"])
+    ws_a, a, _ = connect(client, ana)
+    ws_b, b, _ = connect(client, bia)
+    a.send_text(json.dumps({"type": "presence", "data": {
+        "status": "online", "statusText": "  focado no app " + "x" * 200, "statusUntil": 123,
+        "tokens": {"total": 10, "week": 7, "weekCostUsd": 0.2},
+    }}))
+    presence = b.receive_json()["friend"]["presence"]
+    assert presence["statusText"].startswith("focado no app") and len(presence["statusText"]) == 80
+    assert presence["statusUntil"] == 123
+    assert presence["tokens"]["week"] == 7
+    ws_a.__exit__(None, None, None)
+    ws_b.__exit__(None, None, None)
+
+
+def test_files_only_between_the_two_friends(env):
+    main, client, make_user = env
+    ana = make_user("ana", 1)
+    bia = make_user("bia", 2)
+    cris = make_user("cris", 3)
+    befriend(main, main.store.user_by_login("ana")["id"], main.store.user_by_login("bia")["id"])
+    auth = lambda token: {"Authorization": f"Bearer {token}"}
+
+    refused = client.post("/api/files?to=cris", content=b"x", headers=auth(ana))
+    assert refused.status_code == 403
+    assert client.post("/api/files?to=bia", content=b"x").status_code == 401
+
+    up = client.post(
+        "/api/files?to=bia",
+        content=b"\x89PNGfake",
+        headers={**auth(ana), "Content-Type": "image/png", "X-File-Name": "foto%20praia.png"},
+    )
+    assert up.status_code == 200
+    file = up.json()
+    assert file["name"] == "foto praia.png" and file["mime"] == "image/png" and file["size"] == 8
+
+    ws_a, a, _ = connect(client, ana)
+    ws_b, b, _ = connect(client, bia)
+    assert a.receive_json()["friend"]["login"] == "bia"  # bia came online
+    a.send_text(json.dumps({"type": "chat_send", "to": "bia", "text": "", "fileId": file["id"]}))
+    sent = a.receive_json()["message"]
+    assert sent["file"]["id"] == file["id"] and sent["text"] == ""
+    assert b.receive_json()["message"]["file"]["name"] == "foto praia.png"
+    # The same upload cannot be sent twice, nor by someone else.
+    a.send_text(json.dumps({"type": "chat_send", "to": "bia", "fileId": file["id"]}))
+    assert a.receive_json()["code"] == "bad_file"
+    b.send_text(json.dumps({"type": "chat_send", "to": "ana", "fileId": file["id"]}))
+    assert b.receive_json()["code"] == "bad_file"
+
+    got = client.get(f"/api/files/{file['id']}", headers=auth(bia))
+    assert got.status_code == 200 and got.content == b"\x89PNGfake"
+    assert got.headers["content-type"] == "image/png"
+    assert client.get(f"/api/files/{file['id']}", headers=auth(cris)).status_code == 404
+
+    other = client.post(
+        "/api/files?to=bia",
+        content=b"<html>",
+        headers={**auth(ana), "Content-Type": "text/html", "X-File-Name": "x.html"},
+    ).json()
+    served = client.get(f"/api/files/{other['id']}", headers=auth(bia))
+    assert served.headers["content-type"] == "application/octet-stream"
+    assert served.headers["content-disposition"].startswith("attachment")
+    ws_a.__exit__(None, None, None)
+    ws_b.__exit__(None, None, None)
+
+
+def test_file_too_large(env):
+    main, client, make_user = env
+    ana = make_user("ana", 1)
+    make_user("bia", 2)
+    befriend(main, main.store.user_by_login("ana")["id"], main.store.user_by_login("bia")["id"])
+    main.MAX_FILE_BYTES = 4
+    response = client.post("/api/files?to=bia", content=b"12345", headers={"Authorization": f"Bearer {ana}"})
+    assert response.status_code == 413
+    assert os.listdir(main.store.files_dir) == []

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { Project } from '../types'
 import { buildPresence } from './presence'
+import { normalizeFriendsSharing } from './sharing'
 
 const project = (id: string, name: string, tabs: Array<{ type: string; ptyId?: string }>) =>
   ({
@@ -36,6 +37,8 @@ const tokens = {
   costUsd: 1.234,
   today: 10,
   todayCostUsd: 0.011,
+  week: 600,
+  weekCostUsd: 0.6,
   byAgent: [{ agent: 'claude', total: 1234 }],
 }
 
@@ -44,7 +47,12 @@ describe('friends presence', () => {
     const presence = buildPresence(
       projects,
       ptys,
-      { shareOnline: true, shareTokens: true, sharedProjectIds: ['p1'] },
+      normalizeFriendsSharing({
+        shareOnline: true,
+        shareTokens: true,
+        shareAllProjects: false,
+        sharedProjectIds: ['p1'],
+      }),
       tokens,
     )
     expect(presence.projects).toEqual([
@@ -62,7 +70,12 @@ describe('friends presence', () => {
       buildPresence(
         projects,
         ptys,
-        { shareOnline: true, shareTokens: false, sharedProjectIds: [] },
+        normalizeFriendsSharing({
+          shareOnline: true,
+          shareTokens: false,
+          shareAllProjects: false,
+          sharedProjectIds: [],
+        }),
         tokens,
       ),
     ).toEqual({ status: 'online', projects: [] })
@@ -70,9 +83,52 @@ describe('friends presence', () => {
       buildPresence(
         projects,
         ptys,
-        { shareOnline: false, shareTokens: true, sharedProjectIds: ['p1'] },
+        {
+          shareOnline: false,
+          shareTokens: true,
+          shareAllProjects: false,
+          sharedProjectIds: ['p1'],
+        },
         tokens,
       ),
     ).toEqual({ status: 'invisible' })
+  })
+  it('shares every project, by name, when the person picks all of them', () => {
+    const presence = buildPresence(
+      projects,
+      ptys,
+      normalizeFriendsSharing({
+        shareOnline: true,
+        shareTokens: true,
+        shareAllProjects: true,
+        sharedProjectIds: [],
+      }),
+      tokens,
+    )
+    expect(presence.projects?.map((project) => project.name)).toEqual(
+      projects.map((project) => project.name),
+    )
+    expect(JSON.stringify(presence)).not.toContain('/Users')
+  })
+  it('shares the status line until it expires', () => {
+    const base = { shareOnline: true, shareTokens: true, sharedProjectIds: [] }
+    const live = buildPresence(
+      projects,
+      ptys,
+      normalizeFriendsSharing({ ...base, statusText: ' focado no app ', statusUntil: 2000 }),
+      tokens,
+      1000,
+    )
+    expect(live.statusText).toBe('focado no app')
+    expect(live.statusUntil).toBe(2000)
+    expect(live.tokens?.week).toBe(600)
+    const expired = buildPresence(
+      projects,
+      ptys,
+      normalizeFriendsSharing({ ...base, statusText: 'focado', statusUntil: 500 }),
+      tokens,
+      1000,
+    )
+    expect(expired.statusText).toBeUndefined()
   })
 })

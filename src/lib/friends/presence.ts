@@ -1,6 +1,6 @@
 import { agentLabel } from '../agentProviders'
-import type { LedgerSummary } from '../tokenLedger'
 import { type FriendsSharing, isShellAgentType, type Project } from '../types'
+import type { TokenSummary } from './tokens'
 import type { Presence, PresenceProject } from './types'
 
 type PtyState = { alive: boolean; status: string }
@@ -14,7 +14,8 @@ export function buildPresence(
   projects: readonly Project[],
   ptys: Readonly<Record<string, PtyState>>,
   sharing: FriendsSharing,
-  tokens: LedgerSummary | null,
+  tokens: TokenSummary | null,
+  now: number = Date.now(),
 ): Presence {
   if (!sharing.shareOnline) return { status: 'invisible' }
   const shared = new Set(sharing.sharedProjectIds)
@@ -22,7 +23,7 @@ export function buildPresence(
   let working = false
 
   for (const project of projects) {
-    if (!shared.has(project.id)) continue
+    if (!sharing.shareAllProjects && !shared.has(project.id)) continue
     const agents: PresenceProject['agents'] = []
     for (const terminal of project.terminals) {
       if (terminal.disabled) continue
@@ -42,12 +43,19 @@ export function buildPresence(
   }
 
   const presence: Presence = { status: working ? 'working' : 'online', projects: sharedProjects }
+  const statusText = sharing.statusText.trim()
+  if (statusText && (sharing.statusUntil === null || sharing.statusUntil > now)) {
+    presence.statusText = statusText.slice(0, 80)
+    if (sharing.statusUntil !== null) presence.statusUntil = sharing.statusUntil
+  }
   if (sharing.shareTokens && tokens) {
     presence.tokens = {
       total: Math.round(tokens.total),
       costUsd: Math.round(tokens.costUsd * 100) / 100,
       today: Math.round(tokens.today),
       todayCostUsd: Math.round(tokens.todayCostUsd * 100) / 100,
+      week: Math.round(tokens.week),
+      weekCostUsd: Math.round(tokens.weekCostUsd * 100) / 100,
       byAgent: tokens.byAgent.slice(0, 10),
     }
   }

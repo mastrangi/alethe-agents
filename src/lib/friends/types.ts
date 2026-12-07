@@ -22,12 +22,18 @@ export type PresenceTokens = {
   costUsd: number
   today: number
   todayCostUsd: number
+  /** Last 7 local days, today included. Absent from older app versions. */
+  week?: number
+  weekCostUsd?: number
   byAgent: Array<{ agent: string; total: number }>
 }
 
 /** What one person publishes to their friends. Only the fields they chose to share are present. */
 export type Presence = {
   status?: string
+  /** A short line the person wrote ("focused on X"), until `statusUntil` (ms) if set. */
+  statusText?: string
+  statusUntil?: number
   projects?: PresenceProject[]
   tokens?: PresenceTokens
 }
@@ -36,6 +42,15 @@ export type Friend = FriendUser & {
   online: boolean
   lastSeen: number
   presence: Presence | null
+  /** What they showed right before going offline (kept by the server in memory only). */
+  lastPresence?: (Presence & { at: number }) | null
+}
+
+export type ChatFile = {
+  id: string
+  name: string
+  mime: string
+  size: number
 }
 
 export type ChatMessage = {
@@ -44,6 +59,7 @@ export type ChatMessage = {
   to: string
   text: string
   createdAt: number
+  file?: ChatFile | null
 }
 
 export type ServerFrame =

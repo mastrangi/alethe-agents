@@ -35,6 +35,7 @@ import {
   sidebarInsertionIndex,
 } from '../../lib/sidebarDrag'
 import { type Group, type Project } from '../../lib/types'
+import { totalUnread, useFriendsStore } from '../../stores/friendsStore'
 import { useProjectsStore } from '../../stores/projectsStore'
 import { useUiStore } from '../../stores/uiStore'
 import { ContributedView } from '../ContributedView'
@@ -166,6 +167,7 @@ export function NormalProjectSidebar() {
 
   const requestPaneFocus = useUiStore((s) => s.requestPaneFocus)
   const openModal = useUiStore((s) => s.openModal_)
+  const friendsUnread = useFriendsStore((state) => totalUnread(state.unread))
   const activeView = useUiStore((s) => s.activeView)
   const setActiveView = useUiStore((s) => s.setActiveView)
   const activeTerminalRef = useUiStore((s) => s.activeTerminal)
@@ -561,6 +563,16 @@ export function NormalProjectSidebar() {
         >
           <Search size={15} className={styles.quickNavIcon} />
           <span>Search</span>
+        </button>
+        <button
+          type="button"
+          className={styles.quickNavItem}
+          onClick={() => openModal('friends')}
+          title={t('friends.open')}
+        >
+          <Users size={15} className={styles.quickNavIcon} />
+          <span>{t('friends.open')}</span>
+          {friendsUnread > 0 ? <span className={styles.quickNavBadge}>{friendsUnread}</span> : null}
         </button>
       </div>
 

@@ -36,10 +36,14 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
-- `pending` · `contract` · feat: friends — GitHub sign-in, friend list, presence, chat and token totals
-  - Files: `src/stores/friendsStore.ts`, `src/lib/friends/`, `src/lib/tokenLedger.ts`, `src/hooks/useFriends.ts`, `src/components/modals/FriendsModal.tsx`, `server/friends/main.py`
-  - Contract: `preferences.friendsSharing` (`{ shareOnline, shareTokens, sharedProjectIds }`) in `projects.json`; scoped storage key `tokenLedger`; WebSocket protocol in `src/lib/friends/types.ts` against `wss://alethe.nextprospect.com.br/ws` (first frame `{ type: 'auth', token, invisible }`); CSP `connect-src` gains the friends server.
-- `pending` · `contract` · feat: several Claude Code accounts, each in its own `CLAUDE_CONFIG_DIR`
+- `pending` · `contract` · `1b858839` feat: friends — GitHub sign-in, friend list, presence, status line, weekly ranking, notifications and chat with photos, voice messages, videos and files
+  - Commits: `feat(friends): status line, weekly ranking, notifications, whole token history and files in the chat`
+  - Files: `src/stores/friendsStore.ts`, `src/lib/friends/`, `src/hooks/useFriends.ts`, `src/components/modals/FriendsModal.tsx`, `src/components/ProjectSidebar/NormalProjectSidebar.tsx`, `src/lib/tokenBooks.ts`, `src-tauri/src/token_history.rs`, `src-tauri/src/friends_files.rs`, `server/friends/main.py`
+  - Contract: `preferences.friendsSharing` (`{ shareOnline, shareTokens, shareAllProjects, sharedProjectIds, statusText, statusUntil, notifyMessages, notifyOnline }`) in `projects.json`; WebSocket protocol in `src/lib/friends/types.ts` against `wss://alethe.nextprospect.com.br/ws` (first frame `{ type: 'auth', token, invisible }`; presence may carry `statusText`, `statusUntil` and `tokens.week`; friends carry `lastPresence`; messages may carry `file`); attachments go through `POST /api/files?to=<login>` (raw body, `X-File-Name`, 25 MB) and `GET /api/files/<id>`; new commands `get_token_history` (whole Claude Code + Codex history, cache reads left out) and `save_friend_file`; CSP `connect-src` gains the friends server and `img-src` gains `blob:`.
+- `pending` · `ui` · feat(usage): show the usage of every Claude account
+  - Files: `src-tauri/src/claude_usage.rs`, `src/lib/claudeUsageCache.ts`, `src/components/HomeView/UsageStrip.tsx`, `src/components/TitleBar/index.tsx`
+  - Contract: `get_claude_usage` takes an optional `configDir` and reads that account's Keychain login (`Claude Code-credentials-<sha256(configDir)[0..8]>`); an expired login fails with `token_expired`.
+- `pending` · `contract` · `90c25939` feat: several Claude Code accounts, each in its own `CLAUDE_CONFIG_DIR`
   - Files: `src/lib/claudeAccounts.ts`, `src/components/modals/NewTerminalModal.tsx`, `src-tauri/src/claude_sessions.rs`
   - Contract: `preferences.claudeAccounts` (`{ id, name, configDir }[]`) and `SubTab.claudeConfigDir`
     in `projects.json`; the Claude session commands and `get_session_cost` take an optional `configDir`.
