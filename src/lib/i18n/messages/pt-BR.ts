@@ -1648,6 +1648,10 @@ export const ptBR: Record<MessageKey, string> = {
   'whatsNew.close': 'Entendi',
   'whatsNew.update': 'Ver atualização',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v177.note1': 'Amigos: entre com o GitHub em Amigos na barra lateral, veja quem está online, escreva uma frase de status e converse com fotos, áudios, vídeos e arquivos.',
+  'whatsNew.v177.note2': 'Seus tokens de todo o histórico do Claude Code e do Codex, comparados com livros (≈ N× a saga Harry Potter), e um ranking da semana com seus amigos.',
+  'whatsNew.v177.note3': 'Várias contas do Claude Code, cada uma com o próprio card de uso e as próprias linhas no balão da pílula do Claude.',
+  'whatsNew.v177.note4': 'As atualizações agora vêm deste fork: quando sai uma versão nova, a barra lateral avisa e instala com um clique.',
   'whatsNew.v176.note1':
     'Barra de título no Windows e no Linux: minimizar, maximizar e fechar não são mais cortados com a janela estreita ou a barra lateral direita fechada; os indicadores que não cabem somem inteiros, em vez de aparecer pela metade.',
   'whatsNew.v175.note1':

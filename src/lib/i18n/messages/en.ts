@@ -1617,6 +1617,10 @@ export const en = {
   'whatsNew.close': 'Got it',
   'whatsNew.update': 'View update',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v177.note1': 'Friends: sign in with GitHub from Friends in the sidebar, see who is online, write a status line and chat with photos, voice messages, videos and files.',
+  'whatsNew.v177.note2': 'Your tokens over the whole Claude Code and Codex history, compared with books (≈ N× the Harry Potter series), and a weekly ranking with your friends.',
+  'whatsNew.v177.note3': 'Several Claude Code accounts, each with its own usage card and its own lines under the Claude pill.',
+  'whatsNew.v177.note4': 'Updates now come from this fork: when a new version is out, the sidebar tells you and installs it in one click.',
   'whatsNew.v176.note1':
     'Title bar on Windows and Linux: minimize, maximize and close no longer get cut off when the window is narrow or the right sidebar is closed; pills that do not fit hide whole instead of being cut in half.',
   'whatsNew.v175.note1':

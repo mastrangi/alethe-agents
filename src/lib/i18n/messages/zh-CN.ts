@@ -1394,6 +1394,10 @@ export const zhCN: Record<MessageKey, string> = {
   'whatsNew.close': '明白了',
   'whatsNew.update': '查看更新',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v177.note1': '好友：在侧边栏的“好友”中用 GitHub 登录，查看谁在线，写一句状态，并用照片、语音、视频和文件聊天。',
+  'whatsNew.v177.note2': '你在 Claude Code 和 Codex 全部历史中的令牌，与书籍对比（≈ N 倍整套《哈利·波特》），以及与好友的本周排行。',
+  'whatsNew.v177.note3': '多个 Claude Code 账户，每个都有自己的用量卡片和 Claude 标签下的独立行。',
+  'whatsNew.v177.note4': '更新现在来自此分支：有新版本时，侧边栏会提示并一键安装。',
   'whatsNew.v176.note1':
     'Windows 和 Linux 的标题栏：窗口变窄或右侧边栏关闭时，最小化、最大化和关闭按钮不再被截断；放不下的状态标签会整个隐藏，而不是只显示一半。',
   'whatsNew.v175.note1':
