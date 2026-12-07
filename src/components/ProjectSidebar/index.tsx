@@ -27,9 +27,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
 import { useT } from '../../lib/i18n'
-import { sidebarTabLabel, sidebarTabPanelLabel } from '../../lib/plugins'
-import { useSidebarViews } from '../../lib/viewPlacement'
 import { formatShortcut } from '../../lib/platform'
+import { sidebarTabLabel, sidebarTabPanelLabel } from '../../lib/plugins'
 import {
   projectDropGroupId,
   sidebarDragKind,
@@ -37,6 +36,8 @@ import {
   sidebarInsertionIndex,
 } from '../../lib/sidebarDrag'
 import { type Group, type Project } from '../../lib/types'
+import { useSidebarViews } from '../../lib/viewPlacement'
+import { totalUnread, useFriendsStore } from '../../stores/friendsStore'
 import { useProjectsStore } from '../../stores/projectsStore'
 import { useUiStore } from '../../stores/uiStore'
 import { ContributedView } from '../ContributedView'
@@ -46,8 +47,8 @@ import { UserProfile } from '../UserProfile'
 import { ContextMenu, type MenuItem } from './ContextMenu'
 import { FileExplorer } from './FileExplorer'
 import { GroupNode } from './GroupNode'
-import { NormalProjectSidebar } from './NormalProjectSidebar'
 import { LayoutFooter, WorkspaceLayoutFooter } from './LayoutFooter'
+import { NormalProjectSidebar } from './NormalProjectSidebar'
 import { ProjectNode } from './ProjectNode'
 import styles from './ProjectSidebar.module.css'
 import { createSidebarMenus } from './sidebarMenus'
@@ -120,6 +121,7 @@ export function ProjectSidebar() {
 
 function CleanProjectSidebar() {
   const t = useT()
+  const friendsUnread = useFriendsStore((state) => totalUnread(state.unread))
   // --- data selectors (reactive) ---
   const { projects, groups, ungroupedOrder, containers, activeProjectId, preferences } =
     useProjectsStore(
@@ -568,6 +570,16 @@ function CleanProjectSidebar() {
           aria-label={t('ui.sidebar.newProject')}
         >
           <Plus size={15} />
+        </button>
+        <button
+          type="button"
+          className={`${styles.toolbarButton} ${styles.friendsButton}`}
+          onClick={() => openModal('friends')}
+          title={t('friends.open')}
+          aria-label={t('friends.open')}
+        >
+          <Users size={14} />
+          {friendsUnread > 0 ? <span className={styles.friendsBadge}>{friendsUnread}</span> : null}
         </button>
         <button
           type="button"

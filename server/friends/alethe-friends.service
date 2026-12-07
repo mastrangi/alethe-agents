@@ -1,0 +1,23 @@
+[Unit]
+Description=Alethe friends server (GitHub sign-in, presence, chat)
+After=network-online.target docker.service
+
+[Service]
+User=alethe-friends
+Group=alethe-friends
+WorkingDirectory=/opt/alethe-friends
+EnvironmentFile=/opt/alethe-friends/.env
+Environment=FRIENDS_DB=/opt/alethe-friends/data/friends.db
+ExecStart=/opt/alethe-friends/venv/bin/uvicorn main:app --host 172.20.0.1 --port 8795 --proxy-headers --forwarded-allow-ips 172.20.0.0/16 --ws-max-size 65536
+Restart=always
+RestartSec=5
+Nice=5
+MemoryMax=300M
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/alethe-friends/data
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

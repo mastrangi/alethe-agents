@@ -53,6 +53,7 @@ type ModalKind =
   | 'audit'
   | 'fsBrowser'
   | 'recentChats'
+  | 'friends'
   | 'handoff'
   | 'mcpManager'
   | 'mcpIntro'

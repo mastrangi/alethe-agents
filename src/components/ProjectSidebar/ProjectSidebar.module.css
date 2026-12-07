@@ -1772,3 +1772,23 @@
   height: 24px;
   border-radius: 4px;
 }
+
+.friendsButton {
+  position: relative;
+}
+
+.friendsBadge {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-on);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}

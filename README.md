@@ -50,7 +50,10 @@
 > [!NOTE]
 > **Este é um fork de [Kc1t/alethe-agents](https://github.com/Kc1t/alethe-agents)** com um recurso a
 > mais: **várias contas do Claude Code, totalmente separadas** (por exemplo, uma conta Pro e uma
-> Teams). Todo o resto é o Alethe original — créditos e licença (AGPL-3.0) do projeto original.
+> Teams), e **Amigos**: entre com o GitHub, adicione amigos, converse, veja quem está online, os
+> projetos e agentes que cada um escolheu mostrar e os tokens gastos no Alethe (servidor em
+> [`server/friends`](./server/friends)). Todo o resto é o Alethe original — créditos e licença
+> (AGPL-3.0) do projeto original.
 
 ## Duas contas do Claude Code (Pro + Teams, ou pessoal + trabalho)
 

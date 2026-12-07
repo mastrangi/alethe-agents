@@ -36,6 +36,9 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `pending` · `contract` · feat: friends — GitHub sign-in, friend list, presence, chat and token totals
+  - Files: `src/stores/friendsStore.ts`, `src/lib/friends/`, `src/lib/tokenLedger.ts`, `src/hooks/useFriends.ts`, `src/components/modals/FriendsModal.tsx`, `server/friends/main.py`
+  - Contract: `preferences.friendsSharing` (`{ shareOnline, shareTokens, sharedProjectIds }`) in `projects.json`; scoped storage key `tokenLedger`; WebSocket protocol in `src/lib/friends/types.ts` against `wss://alethe.nextprospect.com.br/ws` (first frame `{ type: 'auth', token, invisible }`); CSP `connect-src` gains the friends server.
 - `pending` · `contract` · feat: several Claude Code accounts, each in its own `CLAUDE_CONFIG_DIR`
   - Files: `src/lib/claudeAccounts.ts`, `src/components/modals/NewTerminalModal.tsx`, `src-tauri/src/claude_sessions.rs`
   - Contract: `preferences.claudeAccounts` (`{ id, name, configDir }[]`) and `SubTab.claudeConfigDir`

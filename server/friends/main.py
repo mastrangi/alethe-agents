@@ -1,0 +1,683 @@
+"""Alethe friends server: GitHub sign-in, friend lists, presence and chat.
+
+What it stores (SQLite): GitHub id/login/name/avatar of each person, hashed session tokens,
+friendships and chat messages. What it never stores: presence snapshots (projects, open agents,
+token totals live in memory only, for as long as the person is online), GitHub access tokens
+(used once to read the profile, then dropped), or anything from the person's machine beyond what
+the app chose to publish.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+from collections import defaultdict, deque
+from contextlib import contextmanager
+from typing import Any
+
+import httpx
+from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+GITHUB_CLIENT_ID = os.environ.get("GITHUB_CLIENT_ID", "")
+DB_PATH = os.environ.get("FRIENDS_DB", "data/friends.db")
+GITHUB_API = os.environ.get("GITHUB_API", "https://api.github.com")
+GITHUB_WEB = os.environ.get("GITHUB_WEB", "https://github.com")
+
+SESSION_TTL_S = 90 * 24 * 3600
+MAX_CHAT_CHARS = 4000
+MAX_PRESENCE_BYTES = 32 * 1024
+MAX_FRAME_BYTES = 64 * 1024
+MAX_FRIENDS = 500
+HISTORY_PAGE = 50
+# Per connection: at most this many frames in the sliding window.
+RATE_WINDOW_S = 10
+RATE_MAX_FRAMES = 40
+LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+
+app = FastAPI(title="Alethe friends", docs_url=None, redoc_url=None, openapi_url=None)
+# The app's webview is a cross-origin caller: its JSON POSTs send a preflight first. Only the app's
+# own origins (macOS/Linux, Windows, `npm run tauri dev`) are allowed; sign-in uses a bearer token, no
+# cookies, so credentials stay off.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"],
+    allow_origin_regex=r"^http://localhost:\d+$",
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+    max_age=86400,
+)
+
+
+# ---------------------------------------------------------------- storage
+
+
+def _connect() -> sqlite3.Connection:
+    os.makedirs(os.path.dirname(DB_PATH) or ".", exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, isolation_level=None, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  github_id INTEGER UNIQUE NOT NULL,
+  login TEXT NOT NULL,
+  login_lower TEXT UNIQUE NOT NULL,
+  name TEXT,
+  avatar_url TEXT,
+  created_at INTEGER NOT NULL,
+  last_seen INTEGER
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+-- One row per pair, user_a < user_b. status: pending | accepted.
+CREATE TABLE IF NOT EXISTS friendships (
+  user_a INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_b INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL,
+  requested_by INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_a, user_b)
+);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sender INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  recipient INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  read_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS messages_pair ON messages (sender, recipient, id);
+CREATE INDEX IF NOT EXISTS messages_unread ON messages (recipient, read_at);
+"""
+
+
+class Store:
+    def __init__(self, path: str | None = None) -> None:
+        global DB_PATH
+        if path:
+            DB_PATH = path
+        self.conn = _connect()
+        self.conn.executescript(SCHEMA)
+
+    @contextmanager
+    def tx(self):
+        self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            yield self.conn
+            self.conn.execute("COMMIT")
+        except Exception:
+            self.conn.execute("ROLLBACK")
+            raise
+
+    # users / sessions
+    def upsert_user(self, gh: dict[str, Any]) -> sqlite3.Row:
+        now = int(time.time())
+        login = str(gh["login"])
+        with self.tx() as c:
+            c.execute(
+                """INSERT INTO users (github_id, login, login_lower, name, avatar_url, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(github_id) DO UPDATE SET
+                     login=excluded.login, login_lower=excluded.login_lower,
+                     name=excluded.name, avatar_url=excluded.avatar_url""",
+                (int(gh["id"]), login, login.lower(), gh.get("name"), gh.get("avatar_url"), now),
+            )
+        return self.conn.execute("SELECT * FROM users WHERE github_id=?", (int(gh["id"]),)).fetchone()
+
+    def create_session(self, user_id: int) -> str:
+        token = secrets.token_urlsafe(32)
+        now = int(time.time())
+        self.conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (_hash(token), user_id, now, now + SESSION_TTL_S),
+        )
+        return token
+
+    def user_for_token(self, token: str) -> sqlite3.Row | None:
+        if not token or len(token) > 200:
+            return None
+        row = self.conn.execute(
+            """SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+               WHERE s.token_hash=? AND s.expires_at > ?""",
+            (_hash(token), int(time.time())),
+        ).fetchone()
+        return row
+
+    def delete_session(self, token: str) -> None:
+        self.conn.execute("DELETE FROM sessions WHERE token_hash=?", (_hash(token),))
+
+    def touch(self, user_id: int) -> None:
+        self.conn.execute("UPDATE users SET last_seen=? WHERE id=?", (int(time.time()), user_id))
+
+    def user_by_login(self, login: str) -> sqlite3.Row | None:
+        return self.conn.execute(
+            "SELECT * FROM users WHERE login_lower=?", (login.lower(),)
+        ).fetchone()
+
+    def user_by_id(self, user_id: int) -> sqlite3.Row | None:
+        return self.conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+
+    # friendships
+    def relation(self, a: int, b: int) -> sqlite3.Row | None:
+        lo, hi = sorted((a, b))
+        return self.conn.execute(
+            "SELECT * FROM friendships WHERE user_a=? AND user_b=?", (lo, hi)
+        ).fetchone()
+
+    def request(self, me: int, other: int) -> str:
+        """Returns 'requested', 'accepted' (they had asked first) or 'exists'."""
+        lo, hi = sorted((me, other))
+        with self.tx() as c:
+            row = c.execute(
+                "SELECT * FROM friendships WHERE user_a=? AND user_b=?", (lo, hi)
+            ).fetchone()
+            if row is None:
+                c.execute(
+                    "INSERT INTO friendships VALUES (?, ?, 'pending', ?, ?)",
+                    (lo, hi, me, int(time.time())),
+                )
+                return "requested"
+            if row["status"] == "pending" and row["requested_by"] != me:
+                c.execute(
+                    "UPDATE friendships SET status='accepted' WHERE user_a=? AND user_b=?",
+                    (lo, hi),
+                )
+                return "accepted"
+            return "exists"
+
+    def respond(self, me: int, other: int, accept: bool) -> bool:
+        lo, hi = sorted((me, other))
+        row = self.relation(me, other)
+        if row is None or row["status"] != "pending" or row["requested_by"] == me:
+            return False
+        if accept:
+            self.conn.execute(
+                "UPDATE friendships SET status='accepted' WHERE user_a=? AND user_b=?", (lo, hi)
+            )
+        else:
+            self.conn.execute("DELETE FROM friendships WHERE user_a=? AND user_b=?", (lo, hi))
+        return True
+
+    def remove(self, me: int, other: int) -> bool:
+        lo, hi = sorted((me, other))
+        cur = self.conn.execute("DELETE FROM friendships WHERE user_a=? AND user_b=?", (lo, hi))
+        return cur.rowcount > 0
+
+    def friend_ids(self, me: int) -> list[int]:
+        rows = self.conn.execute(
+            """SELECT CASE WHEN user_a=? THEN user_b ELSE user_a END AS other
+               FROM friendships WHERE (user_a=? OR user_b=?) AND status='accepted'""",
+            (me, me, me),
+        ).fetchall()
+        return [r["other"] for r in rows]
+
+    def pending(self, me: int) -> tuple[list[int], list[int]]:
+        rows = self.conn.execute(
+            """SELECT CASE WHEN user_a=? THEN user_b ELSE user_a END AS other, requested_by
+               FROM friendships WHERE (user_a=? OR user_b=?) AND status='pending'""",
+            (me, me, me),
+        ).fetchall()
+        incoming = [r["other"] for r in rows if r["requested_by"] != me]
+        outgoing = [r["other"] for r in rows if r["requested_by"] == me]
+        return incoming, outgoing
+
+    def are_friends(self, a: int, b: int) -> bool:
+        row = self.relation(a, b)
+        return bool(row and row["status"] == "accepted")
+
+    # messages
+    def add_message(self, sender: int, recipient: int, body: str) -> sqlite3.Row:
+        cur = self.conn.execute(
+            "INSERT INTO messages (sender, recipient, body, created_at) VALUES (?, ?, ?, ?)",
+            (sender, recipient, body, int(time.time() * 1000)),
+        )
+        return self.conn.execute("SELECT * FROM messages WHERE id=?", (cur.lastrowid,)).fetchone()
+
+    def history(self, me: int, other: int, before: int | None) -> list[sqlite3.Row]:
+        before = before if before and before > 0 else 2**62
+        rows = self.conn.execute(
+            """SELECT * FROM messages
+               WHERE ((sender=? AND recipient=?) OR (sender=? AND recipient=?)) AND id < ?
+               ORDER BY id DESC LIMIT ?""",
+            (me, other, other, me, before, HISTORY_PAGE),
+        ).fetchall()
+        return list(reversed(rows))
+
+    def mark_read(self, me: int, other: int) -> None:
+        self.conn.execute(
+            "UPDATE messages SET read_at=? WHERE recipient=? AND sender=? AND read_at IS NULL",
+            (int(time.time() * 1000), me, other),
+        )
+
+    def unread_counts(self, me: int) -> dict[int, int]:
+        rows = self.conn.execute(
+            """SELECT sender, COUNT(*) AS n FROM messages
+               WHERE recipient=? AND read_at IS NULL GROUP BY sender""",
+            (me,),
+        ).fetchall()
+        return {r["sender"]: r["n"] for r in rows}
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+store: Store | None = None
+
+
+def get_store() -> Store:
+    global store
+    if store is None:
+        store = Store()
+    return store
+
+
+# ---------------------------------------------------------------- live state
+
+
+class Hub:
+    """Online connections and the presence each person published (memory only)."""
+
+    def __init__(self) -> None:
+        self.sockets: dict[int, set[WebSocket]] = defaultdict(set)
+        self.presence: dict[int, dict[str, Any]] = {}
+
+    def online(self, user_id: int) -> bool:
+        return bool(self.sockets.get(user_id))
+
+    async def send(self, user_id: int, payload: dict[str, Any]) -> None:
+        text = json.dumps(payload, ensure_ascii=False)
+        for ws in list(self.sockets.get(user_id, ())):
+            try:
+                await ws.send_text(text)
+            except Exception:
+                self.sockets[user_id].discard(ws)
+
+
+hub = Hub()
+
+
+def user_lite(row: sqlite3.Row) -> dict[str, Any]:
+    return {"login": row["login"], "name": row["name"], "avatarUrl": row["avatar_url"]}
+
+
+def visible_online(user_id: int) -> bool:
+    """Online as friends see it: someone who chose to look offline stays offline."""
+    return hub.online(user_id) and (hub.presence.get(user_id) or {}).get("status") != "invisible"
+
+
+def friend_view(row: sqlite3.Row) -> dict[str, Any]:
+    online = visible_online(row["id"])
+    return {
+        **user_lite(row),
+        "online": online,
+        "lastSeen": (row["last_seen"] or 0) * 1000,
+        "presence": hub.presence.get(row["id"]) if online else None,
+    }
+
+
+def message_view(row: sqlite3.Row, s: Store) -> dict[str, Any]:
+    sender = s.user_by_id(row["sender"])
+    recipient = s.user_by_id(row["recipient"])
+    return {
+        "id": row["id"],
+        "from": sender["login"] if sender else None,
+        "to": recipient["login"] if recipient else None,
+        "text": row["body"],
+        "createdAt": row["created_at"],
+    }
+
+
+async def notify_friends(user_id: int) -> None:
+    s = get_store()
+    me = s.user_by_id(user_id)
+    if me is None:
+        return
+    view = friend_view(me)
+    for fid in s.friend_ids(user_id):
+        await hub.send(fid, {"type": "friend_update", "friend": view})
+
+
+# ---------------------------------------------------------------- presence validation
+
+
+def clean_presence(raw: Any) -> dict[str, Any] | None:
+    """Keeps only the fields the app is meant to publish, with bounded sizes."""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {}
+    projects = raw.get("projects")
+    if isinstance(projects, list):
+        cleaned = []
+        for p in projects[:50]:
+            if not isinstance(p, dict) or not isinstance(p.get("name"), str):
+                continue
+            agents = []
+            for a in (p.get("agents") or [])[:40]:
+                if isinstance(a, dict) and isinstance(a.get("agent"), str):
+                    agents.append(
+                        {
+                            "agent": a["agent"][:32],
+                            "status": str(a.get("status", ""))[:16],
+                            "title": str(a.get("title") or "")[:80] or None,
+                        }
+                    )
+            cleaned.append({"name": p["name"][:80], "agents": agents})
+        out["projects"] = cleaned
+    tokens = raw.get("tokens")
+    if isinstance(tokens, dict):
+        def num(v: Any) -> float:
+            return float(v) if isinstance(v, (int, float)) and v >= 0 else 0.0
+
+        out["tokens"] = {
+            "total": num(tokens.get("total")),
+            "costUsd": num(tokens.get("costUsd")),
+            "today": num(tokens.get("today")),
+            "todayCostUsd": num(tokens.get("todayCostUsd")),
+            "byAgent": [
+                {"agent": str(x.get("agent", ""))[:32], "total": num(x.get("total"))}
+                for x in (tokens.get("byAgent") or [])[:20]
+                if isinstance(x, dict)
+            ],
+        }
+    status = raw.get("status")
+    if isinstance(status, str):
+        out["status"] = status[:16]
+    return out
+
+
+# ---------------------------------------------------------------- HTTP: auth
+
+
+class DevicePoll(BaseModel):
+    device_code: str
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    return {"ok": True}
+
+
+@app.post("/api/auth/device/start")
+async def device_start() -> dict[str, Any]:
+    if not GITHUB_CLIENT_ID:
+        raise HTTPException(503, "GitHub sign-in is not configured")
+    async with httpx.AsyncClient(timeout=15) as client:
+        r = await client.post(
+            f"{GITHUB_WEB}/login/device/code",
+            data={"client_id": GITHUB_CLIENT_ID, "scope": ""},
+            headers={"Accept": "application/json"},
+        )
+    data = r.json()
+    if r.status_code != 200 or "device_code" not in data:
+        raise HTTPException(502, "GitHub did not start the sign-in")
+    return {
+        "deviceCode": data["device_code"],
+        "userCode": data["user_code"],
+        "verificationUri": data["verification_uri"],
+        "interval": data.get("interval", 5),
+        "expiresIn": data.get("expires_in", 900),
+    }
+
+
+@app.post("/api/auth/device/poll")
+async def device_poll(body: DevicePoll) -> dict[str, Any]:
+    if not GITHUB_CLIENT_ID:
+        raise HTTPException(503, "GitHub sign-in is not configured")
+    async with httpx.AsyncClient(timeout=15) as client:
+        r = await client.post(
+            f"{GITHUB_WEB}/login/oauth/access_token",
+            data={
+                "client_id": GITHUB_CLIENT_ID,
+                "device_code": body.device_code[:200],
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+            },
+            headers={"Accept": "application/json"},
+        )
+        data = r.json()
+        error = data.get("error")
+        if error == "authorization_pending":
+            return {"status": "pending"}
+        if error == "slow_down":
+            return {"status": "slow_down", "interval": data.get("interval", 10)}
+        if error == "expired_token":
+            return {"status": "expired"}
+        if error == "access_denied":
+            return {"status": "denied"}
+        access = data.get("access_token")
+        if not access:
+            raise HTTPException(502, "GitHub did not finish the sign-in")
+        # The GitHub token only reads who signed in; it is not stored.
+        u = await client.get(
+            f"{GITHUB_API}/user",
+            headers={"Authorization": f"Bearer {access}", "Accept": "application/vnd.github+json"},
+        )
+    if u.status_code != 200:
+        raise HTTPException(502, "Could not read the GitHub profile")
+    s = get_store()
+    user = s.upsert_user(u.json())
+    token = s.create_session(user["id"])
+    return {"status": "ok", "token": token, "user": user_lite(user)}
+
+
+def _bearer(authorization: str | None) -> str:
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Sign in first")
+    return authorization[7:].strip()
+
+
+@app.get("/api/me")
+def me(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    user = get_store().user_for_token(_bearer(authorization))
+    if user is None:
+        raise HTTPException(401, "Session expired")
+    return user_lite(user)
+
+
+@app.post("/api/auth/logout")
+def logout(authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    get_store().delete_session(_bearer(authorization))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- WebSocket
+
+
+def snapshot_for(user_id: int) -> dict[str, Any]:
+    s = get_store()
+    me_row = s.user_by_id(user_id)
+    friends = [r for r in (s.user_by_id(f) for f in s.friend_ids(user_id)) if r]
+    incoming, outgoing = s.pending(user_id)
+    unread = s.unread_counts(user_id)
+    logins = {r["id"]: r["login"] for r in friends}
+    return {
+        "type": "ready",
+        "me": user_lite(me_row),
+        "friends": [friend_view(r) for r in friends],
+        "incoming": [user_lite(r) for r in (s.user_by_id(i) for i in incoming) if r],
+        "outgoing": [user_lite(r) for r in (s.user_by_id(i) for i in outgoing) if r],
+        "unread": {logins[k]: v for k, v in unread.items() if k in logins},
+    }
+
+
+async def handle_frame(user_id: int, msg: dict[str, Any], ws: WebSocket) -> None:
+    s = get_store()
+    kind = msg.get("type")
+
+    if kind == "presence":
+        cleaned = clean_presence(msg.get("data"))
+        if cleaned is None:
+            return
+        if len(json.dumps(cleaned)) > MAX_PRESENCE_BYTES:
+            await ws.send_text(json.dumps({"type": "error", "code": "presence_too_large"}))
+            return
+        hub.presence[user_id] = cleaned
+        await notify_friends(user_id)
+        return
+
+    if kind in ("friend_request", "friend_respond", "friend_remove", "chat_send", "chat_history", "chat_read"):
+        login = str(msg.get("login") or msg.get("to") or msg.get("with") or "")
+        if not LOGIN_RE.match(login):
+            await ws.send_text(json.dumps({"type": "error", "code": "bad_login", "ref": kind}))
+            return
+        other = s.user_by_login(login)
+        if other is None:
+            await ws.send_text(
+                json.dumps({"type": "error", "code": "not_found", "ref": kind, "login": login})
+            )
+            return
+        if other["id"] == user_id:
+            await ws.send_text(json.dumps({"type": "error", "code": "self", "ref": kind}))
+            return
+        me_row = s.user_by_id(user_id)
+
+        if kind == "friend_request":
+            if len(s.friend_ids(user_id)) >= MAX_FRIENDS:
+                await ws.send_text(json.dumps({"type": "error", "code": "too_many", "ref": kind}))
+                return
+            result = s.request(user_id, other["id"])
+            if result == "requested":
+                await hub.send(user_id, {"type": "request_outgoing", "user": user_lite(other)})
+                await hub.send(other["id"], {"type": "request_incoming", "user": user_lite(me_row)})
+            elif result == "accepted":
+                await hub.send(user_id, {"type": "request_removed", "login": other["login"]})
+                await hub.send(other["id"], {"type": "request_removed", "login": me_row["login"]})
+                await hub.send(user_id, {"type": "friend_update", "friend": friend_view(other)})
+                await hub.send(other["id"], {"type": "friend_update", "friend": friend_view(me_row)})
+            return
+
+        if kind == "friend_respond":
+            accept = bool(msg.get("accept"))
+            if not s.respond(user_id, other["id"], accept):
+                return
+            await hub.send(user_id, {"type": "request_removed", "login": other["login"]})
+            await hub.send(other["id"], {"type": "request_removed", "login": me_row["login"]})
+            if accept:
+                await hub.send(user_id, {"type": "friend_update", "friend": friend_view(other)})
+                await hub.send(other["id"], {"type": "friend_update", "friend": friend_view(me_row)})
+            return
+
+        if kind == "friend_remove":
+            if s.remove(user_id, other["id"]):
+                await hub.send(user_id, {"type": "friend_removed", "login": other["login"]})
+                await hub.send(other["id"], {"type": "friend_removed", "login": me_row["login"]})
+                await hub.send(user_id, {"type": "request_removed", "login": other["login"]})
+                await hub.send(other["id"], {"type": "request_removed", "login": me_row["login"]})
+            return
+
+        if not s.are_friends(user_id, other["id"]):
+            await ws.send_text(json.dumps({"type": "error", "code": "not_friends", "ref": kind}))
+            return
+
+        if kind == "chat_send":
+            text = str(msg.get("text") or "").strip()
+            if not text:
+                return
+            if len(text) > MAX_CHAT_CHARS:
+                await ws.send_text(json.dumps({"type": "error", "code": "too_long", "ref": kind}))
+                return
+            row = s.add_message(user_id, other["id"], text)
+            view = message_view(row, s)
+            client_id = msg.get("clientId")
+            await hub.send(user_id, {"type": "chat_message", "message": view, "clientId": client_id})
+            await hub.send(other["id"], {"type": "chat_message", "message": view})
+            return
+
+        if kind == "chat_history":
+            before = msg.get("before")
+            rows = s.history(user_id, other["id"], before if isinstance(before, int) else None)
+            await ws.send_text(
+                json.dumps(
+                    {
+                        "type": "chat_history",
+                        "with": other["login"],
+                        "messages": [message_view(r, s) for r in rows],
+                        "done": len(rows) < HISTORY_PAGE,
+                        "before": before if isinstance(before, int) else None,
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return
+
+        if kind == "chat_read":
+            s.mark_read(user_id, other["id"])
+            return
+
+    if kind == "ping":
+        await ws.send_text(json.dumps({"type": "pong"}))
+
+
+@app.websocket("/ws")
+async def socket(ws: WebSocket) -> None:
+    await ws.accept()
+    s = get_store()
+    # The token comes in the first frame, never in the URL, so it stays out of access logs.
+    try:
+        first = await asyncio.wait_for(ws.receive_text(), timeout=10)
+        auth = json.loads(first)
+        user = s.user_for_token(str(auth.get("token") or "")) if auth.get("type") == "auth" else None
+    except Exception:
+        user = None
+    if user is None:
+        await ws.send_text(json.dumps({"type": "error", "code": "unauthorized"}))
+        await ws.close(code=4401)
+        return
+
+    user_id = user["id"]
+    was_online = visible_online(user_id)
+    if not hub.online(user_id) and auth.get("invisible") is True:
+        hub.presence[user_id] = {"status": "invisible"}
+    hub.sockets[user_id].add(ws)
+    s.touch(user_id)
+    await ws.send_text(json.dumps(snapshot_for(user_id), ensure_ascii=False))
+    if not was_online and visible_online(user_id):
+        await notify_friends(user_id)
+
+    frames: deque[float] = deque()
+    try:
+        while True:
+            text = await ws.receive_text()
+            now = time.monotonic()
+            frames.append(now)
+            while frames and now - frames[0] > RATE_WINDOW_S:
+                frames.popleft()
+            if len(frames) > RATE_MAX_FRAMES:
+                await ws.send_text(json.dumps({"type": "error", "code": "rate_limited"}))
+                continue
+            if len(text) > MAX_FRAME_BYTES:
+                await ws.send_text(json.dumps({"type": "error", "code": "frame_too_large"}))
+                continue
+            try:
+                msg = json.loads(text)
+            except ValueError:
+                continue
+            if isinstance(msg, dict):
+                await handle_frame(user_id, msg, ws)
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        hub.sockets[user_id].discard(ws)
+        if not hub.sockets[user_id]:
+            hub.sockets.pop(user_id, None)
+            hub.presence.pop(user_id, None)
+            s.touch(user_id)
+            await notify_friends(user_id)

@@ -8,6 +8,7 @@ import {
   legacyTodosFeatureFlag,
   normalizeEnabledFeatures,
 } from '../lib/features'
+import { normalizeFriendsSharing } from '../lib/friends/sharing'
 import { normalizeOrchestrationSettings } from '../lib/orchestrationSettings'
 import {
   LEGACY_VOICE_PREFERENCE_KEYS,
@@ -249,6 +250,7 @@ export function normalizePreferences(raw: LegacyPreferences | undefined): Prefer
       models: normalizeRouter9Models(router9.models),
     },
     claudeAccounts: normalizeClaudeAccounts(raw?.claudeAccounts),
+    friendsSharing: normalizeFriendsSharing(raw?.friendsSharing),
     pomodoroWorkMinutes: clampPomodoroMinutes(
       preferences.pomodoroWorkMinutes,
       DEFAULT_PREFERENCES.pomodoroWorkMinutes,

@@ -1,0 +1,72 @@
+/** Wire types shared with the friends server (`server/friends/main.py`). */
+
+export type FriendUser = {
+  login: string
+  name: string | null
+  avatarUrl: string | null
+}
+
+export type PresenceAgent = {
+  agent: string
+  status: string
+  title: string | null
+}
+
+export type PresenceProject = {
+  name: string
+  agents: PresenceAgent[]
+}
+
+export type PresenceTokens = {
+  total: number
+  costUsd: number
+  today: number
+  todayCostUsd: number
+  byAgent: Array<{ agent: string; total: number }>
+}
+
+/** What one person publishes to their friends. Only the fields they chose to share are present. */
+export type Presence = {
+  status?: string
+  projects?: PresenceProject[]
+  tokens?: PresenceTokens
+}
+
+export type Friend = FriendUser & {
+  online: boolean
+  lastSeen: number
+  presence: Presence | null
+}
+
+export type ChatMessage = {
+  id: number
+  from: string
+  to: string
+  text: string
+  createdAt: number
+}
+
+export type ServerFrame =
+  | {
+      type: 'ready'
+      me: FriendUser
+      friends: Friend[]
+      incoming: FriendUser[]
+      outgoing: FriendUser[]
+      unread: Record<string, number>
+    }
+  | { type: 'friend_update'; friend: Friend }
+  | { type: 'friend_removed'; login: string }
+  | { type: 'request_incoming'; user: FriendUser }
+  | { type: 'request_outgoing'; user: FriendUser }
+  | { type: 'request_removed'; login: string }
+  | { type: 'chat_message'; message: ChatMessage; clientId?: string }
+  | {
+      type: 'chat_history'
+      with: string
+      messages: ChatMessage[]
+      done: boolean
+      before: number | null
+    }
+  | { type: 'error'; code: string; ref?: string; login?: string }
+  | { type: 'pong' }

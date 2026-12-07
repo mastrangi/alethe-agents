@@ -54,7 +54,9 @@
           "ipc:",
           "http://ipc.localhost",
           "https://registry.npmjs.org",
-          "https://api.github.com"
+          "https://api.github.com",
+          "https://alethe.nextprospect.com.br",
+          "wss://alethe.nextprospect.com.br"
         ],
         "worker-src": ["'none'"],
         "frame-src": ["asset:", "http://asset.localhost", "http:", "https:"]

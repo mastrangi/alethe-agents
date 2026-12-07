@@ -21,6 +21,7 @@ import { AuditModal } from './components/modals/AuditModal'
 import { EditGroupModal } from './components/modals/EditGroupModal'
 import { EditProjectModal } from './components/modals/EditProjectModal'
 import { FindJumpModal } from './components/modals/FindJumpModal'
+import { FriendsModal } from './components/modals/FriendsModal'
 import { FsBrowserModal } from './components/modals/FsBrowserModal'
 import { HandoffModal } from './components/modals/HandoffModal'
 import { McpIntroModal } from './components/modals/McpIntroModal'
@@ -59,6 +60,7 @@ import { useCloseConfirmation } from './hooks/useCloseConfirmation'
 import { useCloudSync } from './hooks/useCloudSync'
 import { useCodexSessionBridge } from './hooks/useCodexSessionBridge'
 import { useDiscordPresence } from './hooks/useDiscordPresence'
+import { useFriends } from './hooks/useFriends'
 import { useKeybindings } from './hooks/useKeybindings'
 import { useOpenRouterUsage } from './hooks/useOpenRouterUsage'
 import { useOrchestrationSettingsSync } from './hooks/useOrchestrationSettingsSync'
@@ -234,6 +236,7 @@ export default function App() {
   useRouter9AutoStart(hydrated)
   useAiMemoryAutoStart(hydrated)
   useCloudSync(hydrated, activeProfileId)
+  useFriends(hydrated)
 
   useEffect(() => {
     void ghosttyKillAll().catch(() => {
@@ -717,6 +720,7 @@ export default function App() {
         <UpdateModal />
         <WhatsNewModal />
         <RecentChatsModal />
+        <FriendsModal />
         <HandoffModal />
         <McpManagerModal />
         <ContributedModals />

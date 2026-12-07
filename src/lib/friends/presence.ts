@@ -1,0 +1,55 @@
+import { agentLabel } from '../agentProviders'
+import type { LedgerSummary } from '../tokenLedger'
+import { type FriendsSharing, isShellAgentType, type Project } from '../types'
+import type { Presence, PresenceProject } from './types'
+
+type PtyState = { alive: boolean; status: string }
+
+/**
+ * What goes to friends, built only from what the person chose to share: project names (never
+ * paths), the agents open in those projects and their state, and token totals. Prompts, titles,
+ * output and folders never leave the machine.
+ */
+export function buildPresence(
+  projects: readonly Project[],
+  ptys: Readonly<Record<string, PtyState>>,
+  sharing: FriendsSharing,
+  tokens: LedgerSummary | null,
+): Presence {
+  if (!sharing.shareOnline) return { status: 'invisible' }
+  const shared = new Set(sharing.sharedProjectIds)
+  const sharedProjects: PresenceProject[] = []
+  let working = false
+
+  for (const project of projects) {
+    if (!shared.has(project.id)) continue
+    const agents: PresenceProject['agents'] = []
+    for (const terminal of project.terminals) {
+      if (terminal.disabled) continue
+      for (const tab of terminal.tabs) {
+        if (isShellAgentType(tab.type) || !tab.ptyId) continue
+        const pty = ptys[tab.ptyId]
+        if (!pty?.alive) continue
+        if (pty.status === 'working') working = true
+        agents.push({
+          agent: agentLabel(tab.type),
+          status: pty.status,
+          title: null,
+        })
+      }
+    }
+    sharedProjects.push({ name: project.name.slice(0, 80), agents })
+  }
+
+  const presence: Presence = { status: working ? 'working' : 'online', projects: sharedProjects }
+  if (sharing.shareTokens && tokens) {
+    presence.tokens = {
+      total: Math.round(tokens.total),
+      costUsd: Math.round(tokens.costUsd * 100) / 100,
+      today: Math.round(tokens.today),
+      todayCostUsd: Math.round(tokens.todayCostUsd * 100) / 100,
+      byAgent: tokens.byAgent.slice(0, 10),
+    }
+  }
+  return presence
+}

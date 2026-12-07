@@ -247,6 +247,16 @@ export type SubTab = {
 }
 
 /** A Claude Code account kept apart from the default one in its own config folder. */
+/**
+ * Friends see whether you are online and your token totals unless you turn those off. Projects
+ * (and the agents open in them) are only shown when listed here, by name, never by path.
+ */
+export type FriendsSharing = {
+  shareOnline: boolean
+  shareTokens: boolean
+  sharedProjectIds: string[]
+}
+
 export type ClaudeAccount = {
   id: string
   name: string
@@ -950,6 +960,8 @@ export type Preferences = {
    * paths, and preferences are not part of Cloud sync.
    */
   claudeAccounts: ClaudeAccount[]
+  /** What this person publishes to their Alethe friends. */
+  friendsSharing: FriendsSharing
 
   /** Pomodoro cycle durations, in minutes. */
   pomodoroWorkMinutes: number
@@ -1132,6 +1144,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   orchestratorShortcuts: null,
   workerRuleSets: null,
   claudeAccounts: [],
+  friendsSharing: { shareOnline: true, shareTokens: true, sharedProjectIds: [] },
   shellPath: null,
   terminalFontFamily: DEFAULT_TERMINAL_FONT_FAMILY,
   claudeFullscreen: false,

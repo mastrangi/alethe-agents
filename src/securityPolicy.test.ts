@@ -118,6 +118,8 @@ describe('production renderer security policy', () => {
       'http://ipc.localhost',
       'https://registry.npmjs.org',
       'https://api.github.com',
+      'https://alethe.nextprospect.com.br',
+      'wss://alethe.nextprospect.com.br',
     ])
     expect(directives.get('worker-src')).toEqual(["'none'"])
     expect(directives.get('frame-src')).toEqual([
