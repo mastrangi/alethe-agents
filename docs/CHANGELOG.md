@@ -10,8 +10,13 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+## [1.7.7] — 2026-12-07
+
 ### Added
 
+- **Updates from this fork.** The update check and the one-click install in the sidebar now follow
+  the releases of `mastrangi/alethe-agents`, signed with this fork's own key, so installing an
+  official Alethe release no longer replaces the fork's features without notice.
 - **Usage of every Claude account.** Each extra Claude Code account gets its own card in the usage panel and its own lines under the Claude pill in the title bar, read from that account's own login. An account not used lately says its login expired instead of failing.
 - **Friends.** Open **Friends** in the sidebar and sign in with GitHub. Add friends by their
   GitHub username, see who is online, write a status line ("focused on the app until 6pm") and

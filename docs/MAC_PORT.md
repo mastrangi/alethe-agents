@@ -36,6 +36,9 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `n/a` · `platform` · feat(updater): updates come from the `mastrangi/alethe-agents` fork
+  - Files: `src-tauri/tauri.conf.json` (`plugins.updater.endpoints`, `pubkey`)
+  - Contract: the Tauri updater reads `latest.json` from the fork's latest release, signed with the fork's key; the Mac app has its own update channel.
 - `pending` · `contract` · `1b858839` feat: friends — GitHub sign-in, friend list, presence, status line, weekly ranking, notifications and chat with photos, voice messages, videos and files
   - Commits: `feat(friends): status line, weekly ranking, notifications, whole token history and files in the chat`
   - Files: `src/stores/friendsStore.ts`, `src/lib/friends/`, `src/hooks/useFriends.ts`, `src/components/modals/FriendsModal.tsx`, `src/components/ProjectSidebar/NormalProjectSidebar.tsx`, `src/lib/tokenBooks.ts`, `src-tauri/src/token_history.rs`, `src-tauri/src/friends_files.rs`, `server/friends/main.py`

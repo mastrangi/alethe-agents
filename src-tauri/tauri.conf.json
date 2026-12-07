@@ -95,8 +95,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdERjQwQTVDMDJFMDY3QzQKUldURVorQUNYQXIwZlpTZjNhc1dNamhiSERnalducjJCdDdiR0NFYy8ydnJqcU52VG05cFNqcHUK",
-      "endpoints": ["https://github.com/Kc1t/alethe-agents/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJDNzU1NEYwNEJCNTc5NjAKUldSZ2ViVkw4RlIxdkYyOVVVakpTV2pvN1cvSW9icWNheGZOUkJrZ0ZTTmxOUklGY2grN0NqVGcK",
+      "endpoints": ["https://github.com/mastrangi/alethe-agents/releases/latest/download/latest.json"],
       "windows": {
         "installMode": "passive"
       }
