@@ -1,6 +1,8 @@
 import { useProjectsStore } from '../stores/projectsStore'
 import { useTerminalsStore } from '../stores/terminalsStore'
 import { preparePtyRuntimeLaunch } from './agentRuntimeAdapter'
+import { claudeConfigDirForPty } from './claudeAccountLookup'
+import { claudeAccountEnv } from './claudeAccounts'
 import { claudeLaunchExtras, recordClaudeLaunch } from './claudeMcpConfigs'
 import { ptyLaunchTarget } from './ptyLaunchTarget'
 import { type AgentLaunch, buildAgentLaunch } from './sessionLaunch'
@@ -54,7 +56,13 @@ export async function relaunchAgentPty({
     cwd: cwd || undefined,
     extraArgs: launch.args,
     runAsAdmin: agent === 'shell' && runAsAdmin,
-    env: { ...(prepared.env ?? {}), ALETHE_PLANNER: ptyId },
+    // The pane's tab says which Claude account it runs on, so a restart or a resumed conversation
+    // keeps it instead of falling back to the default account.
+    env: {
+      ...(prepared.env ?? {}),
+      ...claudeAccountEnv(agent, claudeConfigDirForPty(ptyId)),
+      ALETHE_PLANNER: ptyId,
+    },
   })
   if (extras) recordClaudeLaunch(ptyId, extras.orchestrator)
   return launch

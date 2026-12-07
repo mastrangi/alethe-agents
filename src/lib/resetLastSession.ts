@@ -1,6 +1,8 @@
 import { useProjectsStore } from '../stores/projectsStore'
 import { useTerminalsStore } from '../stores/terminalsStore'
 import { paneLaunchEnv } from './agentRuntimeAdapter'
+import { claudeConfigDirForPty } from './claudeAccountLookup'
+import { claudeAccountEnv } from './claudeAccounts'
 import { claudeLaunchExtras, graphifyRepoOf, recordClaudeLaunch } from './claudeMcpConfigs'
 import { isSessionClaimed } from './sessionDiscovery'
 import { claudeLaunchFlags } from './sessionLaunch'
@@ -55,6 +57,7 @@ async function latestSessionId(
   cwd: string,
   exclude: SessionExclude,
   savedOpenCodeId?: string,
+  claudeConfigDir?: string,
 ): Promise<string | null> {
   if (!cwd) return null
   try {
@@ -64,7 +67,9 @@ async function latestSessionId(
       )
       return pickSessionId(interactive, exclude)
     }
-    if (agent === 'claude') return pickSessionId(await snapshotClaudeSessions(cwd), exclude)
+    if (agent === 'claude') {
+      return pickSessionId(await snapshotClaudeSessions(cwd, claudeConfigDir), exclude)
+    }
     if (agent === 'opencode') {
       if (savedOpenCodeId) return savedOpenCodeId
       const sessions = await snapshotOpenCodeSessions(cwd)
@@ -180,7 +185,14 @@ export async function resetLastSession(): Promise<ResetLastSessionResult> {
         before: active?.timestamp,
       }
       const savedOpenCodeId = target.agent === 'opencode' ? active?.opencodeSessionId : undefined
-      const sessionId = await latestSessionId(target.agent, cwd, exclude, savedOpenCodeId)
+      const claudeConfigDir = claudeConfigDirForPty(target.ptyId)
+      const sessionId = await latestSessionId(
+        target.agent,
+        cwd,
+        exclude,
+        savedOpenCodeId,
+        claudeConfigDir,
+      )
       // Claude only reads its MCP servers and hooks at launch; resuming without them loses them.
       const project = useProjectsStore
         .getState()
@@ -207,6 +219,7 @@ export async function resetLastSession(): Promise<ResetLastSessionResult> {
         cwd: cwd || undefined,
         extraArgs,
         env: paneLaunchEnv(target.agent, useProjectsStore.getState().preferences.claudeFullscreen, {
+          ...claudeAccountEnv(target.agent, claudeConfigDir),
           ALETHE_PLANNER: target.ptyId,
         }),
       })

@@ -1,0 +1,11 @@
+.folderRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+
+/* Lines the folder button up with the text field next to it. */
+.folderRow > span {
+  padding-bottom: 4px;
+}

@@ -29,6 +29,7 @@ import {
 } from '../../lib/agentPromptDelivery'
 import { resolveAgentCliCommand, resolveCustomAgentArgs } from '../../lib/agentProviders'
 import { preparePtyRuntimeLaunch } from '../../lib/agentRuntimeAdapter'
+import { claudeAccountEnv } from '../../lib/claudeAccounts'
 import {
   type ClaudeLaunchExtras,
   claudeLaunchExtras,
@@ -191,6 +192,8 @@ export function useXtermSession(params: {
   readOnly?: boolean
   runtimeProfile: AgentRuntimeProfile
   useRouter9?: boolean
+  /** Claude only: the account's `CLAUDE_CONFIG_DIR`; absent for the default account. */
+  claudeConfigDir?: string
   terminalTheme: Theme
   cliPathOverride: string | null
   sessionPersistenceKey: string
@@ -237,6 +240,7 @@ export function useXtermSession(params: {
     readOnly,
     runtimeProfile,
     useRouter9,
+    claudeConfigDir,
     terminalTheme,
     cliPathOverride,
     sessionPersistenceKey,
@@ -1380,7 +1384,7 @@ export function useXtermSession(params: {
             const knownId = resumeId
             const listed =
               command === 'claude'
-                ? await claudeSessionExists(cwd, knownId)
+                ? await claudeSessionExists(cwd, knownId, claudeConfigDir)
                 : (command === 'codex'
                     ? await snapshotCodexSessions(cwd)
                     : command === 'antigravity'
@@ -1452,6 +1456,7 @@ export function useXtermSession(params: {
         const launchEnv = {
           ...(preparedRuntime.env ?? {}),
           ...router9Env,
+          ...claudeAccountEnv(command, claudeConfigDir),
           ALETHE_PLANNER: ptyId,
         }
 

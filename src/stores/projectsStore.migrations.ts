@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 
+import { normalizeClaudeAccounts } from '../lib/claudeAccounts'
 import { sanitizeCustomAgents } from '../lib/customAgents'
 import { normalizeExperimentalAgentPermissionMode } from '../lib/experimentalAgentPolicy'
 import {
@@ -247,6 +248,7 @@ export function normalizePreferences(raw: LegacyPreferences | undefined): Prefer
       remoteUrl: normalizeRemoteUrl(String(router9.remoteUrl ?? '')),
       models: normalizeRouter9Models(router9.models),
     },
+    claudeAccounts: normalizeClaudeAccounts(raw?.claudeAccounts),
     pomodoroWorkMinutes: clampPomodoroMinutes(
       preferences.pomodoroWorkMinutes,
       DEFAULT_PREFERENCES.pomodoroWorkMinutes,

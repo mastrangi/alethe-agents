@@ -47,6 +47,69 @@
 > sync or cloud backup may be offered separately later. See the
 > [privacy and data-flow guide](./docs/PRIVACY.md).
 
+> [!NOTE]
+> **Este é um fork de [Kc1t/alethe-agents](https://github.com/Kc1t/alethe-agents)** com um recurso a
+> mais: **várias contas do Claude Code, totalmente separadas** (por exemplo, uma conta Pro e uma
+> Teams). Todo o resto é o Alethe original — créditos e licença (AGPL-3.0) do projeto original.
+
+## Duas contas do Claude Code (Pro + Teams, ou pessoal + trabalho)
+
+### No Alethe deste fork
+
+Cada conta é uma pasta própria usada como `CLAUDE_CONFIG_DIR`: login, skills, memória, MCPs e
+histórico de cada uma nunca se misturam.
+
+1. **Preferências** (engrenagem na barra lateral) → **Terminal e agentes** → **Contas do Claude
+   Code**: dê um nome (ex.: `Teams`) e a pasta da conta (caminho completo, ex.:
+   `/Users/seu-usuario/.claude-teams`) e clique em **Adicionar conta**.
+2. **Nova sessão** → **Claude Code** → escolha a conta em **Conta do Claude** (**Conta padrão** é o
+   login de sempre, em `~/.claude`).
+3. Na primeira vez numa conta nova, rode `/login` no terminal e entre com o e-mail dessa conta.
+
+O painel mostra o nome da conta, e reiniciar, retomar conversa, histórico e custo ficam na mesma
+conta. Limites atuais: o consumo na barra superior mostra só a conta padrão, e os workers do
+orquestrador rodam na conta padrão.
+
+**Baixar pronto (macOS, chip Apple M1/M2/M3…):** veja as
+[releases deste fork](https://github.com/mastrangi/alethe-agents/releases). O app não é assinado
+pela Apple: na primeira vez, clique com o botão direito no Alethe → **Abrir** (ou libere em
+Ajustes → Privacidade e Segurança). Se o Alethe oficial for atualizado por cima, o recurso de contas
+some até você instalar de novo a versão deste fork — suas contas cadastradas continuam salvas.
+
+### Só no terminal (sem o Alethe)
+
+Mande este prompt para o seu Claude Code. Ele cria um comando separado (ex.: `claude-trabalho`)
+para a segunda conta, sem mexer na conta atual:
+
+```text
+Quero usar duas contas do Claude Code no mesmo computador, totalmente separadas (por exemplo, uma pessoal e uma do trabalho/Teams), e escolher qual usar ao abrir o terminal. Configure isso para mim seguindo estas regras:
+
+1. NÃO mexa na conta atual: a pasta ~/.claude, o ~/.claude.json e o login atual continuam como estão. O comando `claude` deve continuar abrindo a conta de sempre.
+
+2. Crie uma segunda conta usando a variável CLAUDE_CONFIG_DIR, que faz o Claude Code guardar login, configurações, skills, memória, MCPs e histórico numa pasta própria:
+   - Pasta da segunda conta: ~/.claude-trabalho (me pergunte se quero outro nome antes de criar).
+   - Nada de links simbólicos nem cópia de skills, memória, MCPs ou configurações da conta atual. As contas não podem compartilhar nada.
+
+3. Crie um comando novo chamado `claude-trabalho` (ou o nome que eu escolher) que abre o Claude Code nessa segunda conta:
+   - No macOS/Linux: um script executável numa pasta que já esteja no meu PATH (de preferência ~/.local/bin), com:
+       #!/bin/sh
+       export CLAUDE_CONFIG_DIR="$HOME/.claude-trabalho"
+       exec <caminho completo do executável do claude> "$@"
+     Descubra o caminho real do executável com `command -v claude` (se `claude` for um alias ou função, ache o binário de verdade).
+   - No Windows (PowerShell): uma função no $PROFILE que define $env:CLAUDE_CONFIG_DIR só para aquela execução e chama o claude, sem deixar a variável fixa na sessão.
+   - Confira se a pasta do script está no PATH; se não estiver, me mostre o que adicionar ao arquivo de configuração do shell e faça backup do arquivo antes de editar.
+
+4. Não coloque CLAUDE_CONFIG_DIR fixo no ~/.zshrc, ~/.bashrc ou no perfil do PowerShell, senão as duas contas se misturam.
+
+5. Ao terminar:
+   - Rode `claude-trabalho --version` para provar que o comando funciona.
+   - Me explique o uso: `claude` abre a conta atual e `claude-trabalho` abre a segunda.
+   - Me diga para rodar `claude-trabalho` e digitar /login com o e-mail da segunda conta (o login eu faço; não peça nem digite senha).
+   - Depois do meu login, confira que as duas contas continuam logadas e separadas (no macOS, cada uma deve ter seu próprio item de credencial nas Chaves; a conta atual continua logada).
+
+Antes de criar ou editar qualquer arquivo, me mostre o plano em poucas linhas e espere meu OK.
+```
+
 <div align="center">
 
 https://github.com/user-attachments/assets/e5e52485-51e8-476c-acf3-4a5a5400dacf

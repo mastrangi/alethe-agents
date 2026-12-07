@@ -10,6 +10,14 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+### Added
+
+- **Several Claude Code accounts, kept apart.** Preferences → Terminal and agents → Claude Code
+  accounts adds accounts by name and config folder. Each one runs Claude with its own
+  `CLAUDE_CONFIG_DIR`, so its login, skills, memory and MCP servers never mix with the default
+  account. The New session dialog picks the account for a Claude terminal, the pane header shows
+  it, and restarts, resumed conversations, history and cost stay on that account.
+
 ## [1.7.5] — 2026-12-01
 
 ### Added

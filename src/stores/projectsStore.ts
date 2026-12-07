@@ -215,6 +215,7 @@ export type ProjectsState = ProjectsFile & {
         handoff?: AgentHandoffBootstrap
         runtimeProfile?: AgentRuntimeProfile
         useRouter9?: boolean
+        claudeConfigDir?: string
         ptyId?: string
       }
       worktreeAgentId?: string
@@ -239,6 +240,7 @@ export type ProjectsState = ProjectsFile & {
         handoff?: AgentHandoffBootstrap
         runtimeProfile?: AgentRuntimeProfile
         useRouter9?: boolean
+        claudeConfigDir?: string
       }
     },
   ) => Promise<Terminal>
@@ -323,6 +325,7 @@ export type ProjectsState = ProjectsFile & {
       runAsAdmin?: boolean
       handoff?: AgentHandoffBootstrap
       runtimeProfile?: AgentRuntimeProfile
+      claudeConfigDir?: string
     },
   ) => SubTab
   closeSubTab: (projectId: string, terminalId: string, tabId: string) => void

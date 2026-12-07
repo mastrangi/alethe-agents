@@ -80,6 +80,12 @@ export function createSubTabsSlice({ updateTerminal, updateSubTab }: SliceCtx): 
           (tab = {
             ...tab,
             cwd: args.cwd.trim() || resolveTerminalCwd(t),
+            // A Claude tab added to a terminal stays on the account that terminal's Claude runs on.
+            claudeConfigDir:
+              args.type === 'claude'
+                ? (args.claudeConfigDir ??
+                  t.tabs.find((other) => other.type === 'claude')?.claudeConfigDir)
+                : undefined,
           }),
         ],
         activeTabId: tab.id,

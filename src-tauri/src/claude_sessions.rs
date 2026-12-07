@@ -52,6 +52,21 @@ pub(crate) fn claude_projects_dir() -> Option<PathBuf> {
     provider_home_dir(&[".claude", "projects"])
 }
 
+/// A Claude account other than the default one keeps its whole config, transcripts included, in
+/// the folder `CLAUDE_CONFIG_DIR` points at. `None`, an empty or a relative path all mean the
+/// default `~/.claude`. A leading `~/` is expanded so the folder can be typed the short way.
+pub(crate) fn claude_config_dir(config_dir: Option<&str>) -> Option<PathBuf> {
+    let raw = config_dir?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = match raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+        Some(rest) => provider_home_dir(&[])?.join(rest),
+        None => PathBuf::from(raw),
+    };
+    path.is_absolute().then_some(path)
+}
+
 pub(crate) fn truncate_chars(s: &str, max_chars: usize) -> String {
     let mut out = String::new();
     let mut count = 0;
@@ -227,18 +242,26 @@ fn is_session_file_stem(session_id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn claude_session_exists_inner(cwd: &str, session_id: &str) -> Result<bool, String> {
+fn claude_session_exists_inner(
+    cwd: &str,
+    session_id: &str,
+    config_dir: Option<&str>,
+) -> Result<bool, String> {
     if !is_session_file_stem(session_id) {
         return Ok(false);
     }
     let file_name = format!("{session_id}.jsonl");
-    if project_dirs_for_cwd(cwd)?
+    if project_dirs_for_cwd_in(cwd, config_dir)?
         .iter()
         .any(|dir| dir.join(&file_name).is_file())
     {
         return Ok(true);
     }
-    let Some(root) = claude_projects_dir() else {
+    let root = match claude_config_dir(config_dir) {
+        Some(dir) => Some(dir.join("projects")),
+        None => claude_projects_dir(),
+    };
+    let Some(root) = root else {
         return Err("USERPROFILE/HOME nao definido".to_string());
     };
     let Ok(entries) = fs::read_dir(root) else {
@@ -250,16 +273,37 @@ fn claude_session_exists_inner(cwd: &str, session_id: &str) -> Result<bool, Stri
 }
 
 #[tauri::command]
-pub async fn claude_session_exists(cwd: String, session_id: String) -> Result<bool, String> {
-    tokio::task::spawn_blocking(move || claude_session_exists_inner(&cwd, &session_id))
-        .await
-        .map_err(|error| format!("claude_session_exists: falha na task bloqueante: {error}"))?
+pub async fn claude_session_exists(
+    cwd: String,
+    session_id: String,
+    config_dir: Option<String>,
+) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || {
+        claude_session_exists_inner(&cwd, &session_id, config_dir.as_deref())
+    })
+    .await
+    .map_err(|error| format!("claude_session_exists: falha na task bloqueante: {error}"))?
 }
 
 pub(crate) fn project_dirs_for_cwd(cwd: &str) -> Result<Vec<PathBuf>, String> {
+    project_dirs_for_cwd_in(cwd, None)
+}
+
+/// Like `project_dirs_for_cwd`, inside the given Claude config folder when there is one. WSL
+/// panes keep the distro's own `~/.claude`, so the folder only applies to host paths.
+pub(crate) fn project_dirs_for_cwd_in(
+    cwd: &str,
+    config_dir: Option<&str>,
+) -> Result<Vec<PathBuf>, String> {
     let cwd_trimmed = cwd.trim();
     if cwd_trimmed.is_empty() {
         return Ok(Vec::new());
+    }
+    if let Some(dir) = claude_config_dir(config_dir) {
+        if crate::wsl::wsl_target(cwd_trimmed).is_none() {
+            let encoded = encode_cwd_for_claude(cwd_trimmed);
+            return Ok(matching_project_dirs(&dir.join("projects"), &encoded));
+        }
     }
     let Some(scope) = provider_scope(cwd_trimmed, &[".claude", "projects"]) else {
         if crate::wsl::wsl_target(cwd_trimmed).is_some() {
@@ -272,14 +316,20 @@ pub(crate) fn project_dirs_for_cwd(cwd: &str) -> Result<Vec<PathBuf>, String> {
 }
 
 #[tauri::command]
-pub async fn snapshot_claude_sessions(cwd: String) -> Result<Vec<ClaudeSessionSnapshot>, String> {
-    tokio::task::spawn_blocking(move || snapshot_claude_sessions_inner(cwd))
+pub async fn snapshot_claude_sessions(
+    cwd: String,
+    config_dir: Option<String>,
+) -> Result<Vec<ClaudeSessionSnapshot>, String> {
+    tokio::task::spawn_blocking(move || snapshot_claude_sessions_inner(cwd, config_dir.as_deref()))
         .await
         .map_err(|error| format!("snapshot_claude_sessions: falha na task bloqueante: {error}"))?
 }
 
-fn snapshot_claude_sessions_inner(cwd: String) -> Result<Vec<ClaudeSessionSnapshot>, String> {
-    let project_dirs = project_dirs_for_cwd(&cwd)?;
+fn snapshot_claude_sessions_inner(
+    cwd: String,
+    config_dir: Option<&str>,
+) -> Result<Vec<ClaudeSessionSnapshot>, String> {
+    let project_dirs = project_dirs_for_cwd_in(&cwd, config_dir)?;
 
     let mut sessions: Vec<ClaudeSessionSnapshot> = Vec::new();
     let mut seen_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -319,10 +369,13 @@ fn snapshot_claude_sessions_inner(cwd: String) -> Result<Vec<ClaudeSessionSnapsh
 /// this walks every JSONL of the project, which on a busy machine is hundreds of
 /// MB. Running it on Tauri's dispatch thread froze the whole window.
 #[tauri::command]
-pub async fn list_claude_sessions(cwd: String) -> Result<Vec<ClaudeSessionMeta>, String> {
+pub async fn list_claude_sessions(
+    cwd: String,
+    config_dir: Option<String>,
+) -> Result<Vec<ClaudeSessionMeta>, String> {
     tokio::task::spawn_blocking(move || {
         let started = std::time::Instant::now();
-        let result = list_claude_sessions_inner(cwd);
+        let result = list_claude_sessions_inner(cwd, config_dir.as_deref());
         log_slow_scan(
             "list_claude_sessions",
             started,
@@ -349,8 +402,11 @@ fn log_slow_scan(command: &str, started: std::time::Instant, files: usize) {
     );
 }
 
-fn list_claude_sessions_inner(cwd: String) -> Result<Vec<ClaudeSessionMeta>, String> {
-    let project_dirs = project_dirs_for_cwd(&cwd)?;
+fn list_claude_sessions_inner(
+    cwd: String,
+    config_dir: Option<&str>,
+) -> Result<Vec<ClaudeSessionMeta>, String> {
+    let project_dirs = project_dirs_for_cwd_in(&cwd, config_dir)?;
 
     if project_dirs.is_empty() {
         return Ok(Vec::new());
@@ -395,10 +451,11 @@ fn list_claude_sessions_inner(cwd: String) -> Result<Vec<ClaudeSessionMeta>, Str
 pub async fn get_claude_session_title(
     cwd: String,
     session_id: String,
+    config_dir: Option<String>,
 ) -> Result<Option<String>, String> {
     tokio::task::spawn_blocking(move || {
         let started = std::time::Instant::now();
-        let result = get_claude_session_title_inner(cwd, session_id);
+        let result = get_claude_session_title_inner(cwd, session_id, config_dir.as_deref());
         log_slow_scan("get_claude_session_title", started, 1);
         result
     })
@@ -409,11 +466,12 @@ pub async fn get_claude_session_title(
 fn get_claude_session_title_inner(
     cwd: String,
     session_id: String,
+    config_dir: Option<&str>,
 ) -> Result<Option<String>, String> {
     if session_id.is_empty() || session_id.contains(['/', '\\', '.']) {
         return Ok(None);
     }
-    for project_dir in project_dirs_for_cwd(&cwd)? {
+    for project_dir in project_dirs_for_cwd_in(&cwd, config_dir)? {
         let path = project_dir.join(format!("{session_id}.jsonl"));
         let Ok(metadata) = fs::metadata(&path) else {
             continue;
@@ -806,6 +864,56 @@ mod encode_cwd_tests {
             encode_cwd_for_claude(r"C:\Users\dev\Projeto Demanda Review"),
             "C--Users-dev-Projeto-Demanda-Review"
         );
-        assert_eq!(encode_cwd_for_claude("/home/dev/my_app ção"), "-home-dev-my-app---o");
+        assert_eq!(
+            encode_cwd_for_claude("/home/dev/my_app ção"),
+            "-home-dev-my-app---o"
+        );
+    }
+}
+
+#[cfg(test)]
+mod config_dir_tests {
+    use super::{
+        claude_config_dir, claude_session_exists_inner, encode_cwd_for_claude,
+        project_dirs_for_cwd_in,
+    };
+    use std::fs;
+
+    #[test]
+    fn ignores_missing_empty_and_relative_folders() {
+        assert!(claude_config_dir(None).is_none());
+        assert!(claude_config_dir(Some("   ")).is_none());
+        assert!(claude_config_dir(Some("relative/dir")).is_none());
+        let absolute = if cfg!(windows) {
+            r"C:\claude-work"
+        } else {
+            "/claude-work"
+        };
+        assert_eq!(
+            claude_config_dir(Some(absolute)),
+            Some(std::path::PathBuf::from(absolute))
+        );
+    }
+
+    #[test]
+    fn finds_transcripts_inside_the_account_folder() {
+        let account =
+            std::env::temp_dir().join(format!("alethe-claude-account-{}", std::process::id()));
+        let cwd = if cfg!(windows) {
+            r"C:\work\app"
+        } else {
+            "/work/app"
+        };
+        let project = account.join("projects").join(encode_cwd_for_claude(cwd));
+        fs::create_dir_all(&project).expect("project dir");
+        fs::write(project.join("abc-123.jsonl"), "{}\n").expect("transcript");
+        let dir = account.to_string_lossy().to_string();
+
+        let dirs = project_dirs_for_cwd_in(cwd, Some(&dir)).expect("dirs");
+        assert_eq!(dirs, vec![project.clone()]);
+        assert!(claude_session_exists_inner(cwd, "abc-123", Some(&dir)).expect("exists"));
+        assert!(!claude_session_exists_inner(cwd, "other", Some(&dir)).expect("missing"));
+
+        let _ = fs::remove_dir_all(&account);
     }
 }

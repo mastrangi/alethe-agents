@@ -239,6 +239,19 @@ export type SubTab = {
   runtimeProfile?: AgentRuntimeProfile
   /** Route this agent's API traffic through the local 9router proxy. */
   useRouter9?: boolean
+  /**
+   * Claude Code only: the `CLAUDE_CONFIG_DIR` of the account this tab runs on (see
+   * `preferences.claudeAccounts`). Absent means the default `~/.claude` account.
+   */
+  claudeConfigDir?: string
+}
+
+/** A Claude Code account kept apart from the default one in its own config folder. */
+export type ClaudeAccount = {
+  id: string
+  name: string
+  /** Absolute path, passed to Claude as `CLAUDE_CONFIG_DIR`. */
+  configDir: string
 }
 
 export type AgentHandoffBootstrap = {
@@ -591,6 +604,7 @@ export type TerminalCreationPreset = {
     runAsAdmin?: boolean
     runtimeProfile?: AgentRuntimeProfile
     useRouter9?: boolean
+    claudeConfigDir?: string
   }
 }
 
@@ -931,6 +945,12 @@ export type Preferences = {
 
   router9?: Router9Preferences
 
+  /**
+   * Extra Claude Code accounts a new Claude terminal can run on. Per machine: the folders are local
+   * paths, and preferences are not part of Cloud sync.
+   */
+  claudeAccounts: ClaudeAccount[]
+
   /** Pomodoro cycle durations, in minutes. */
   pomodoroWorkMinutes: number
   pomodoroShortBreakMinutes: number
@@ -1111,6 +1131,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   nodeHeapProfile: 'balanced',
   orchestratorShortcuts: null,
   workerRuleSets: null,
+  claudeAccounts: [],
   shellPath: null,
   terminalFontFamily: DEFAULT_TERMINAL_FONT_FAMILY,
   claudeFullscreen: false,

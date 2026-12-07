@@ -5,6 +5,7 @@ import {
   ListChecks,
   ShieldCheck,
   SquareTerminal,
+  UserRound,
   Waypoints,
   Workflow,
   Zap,
@@ -18,6 +19,7 @@ import {
   resolveUnrestrictedFlag,
   useAgentTypes,
 } from '../../lib/agentProviders'
+import { NO_CLAUDE_ACCOUNTS } from '../../lib/claudeAccounts'
 import { pickDirectory } from '../../lib/dialog'
 import { useT } from '../../lib/i18n'
 import { basename, pathSegments } from '../../lib/paths'
@@ -78,6 +80,7 @@ export function NewTerminalModal() {
     (s) => s.preferences.terminalTheme ?? s.preferences.uiTheme,
   )
 
+  const claudeAccounts = useProjectsStore((s) => s.preferences.claudeAccounts ?? NO_CLAUDE_ACCOUNTS)
   const router9 = useRouter9Runtime(open)
   const [useRouter9, setUseRouter9] = useState(false)
   const [mode, setMode] = useState<SessionMode>('terminal')
@@ -88,6 +91,8 @@ export function NewTerminalModal() {
   const [cwd, setCwd] = useState('')
   const [unrestricted, setUnrestricted] = useState<Partial<Record<AgentType, boolean>>>({})
   const [runAsAdmin, setRunAsAdmin] = useState(false)
+  // '' is the default Claude account; otherwise the chosen account's config folder.
+  const [claudeConfigDir, setClaudeConfigDir] = useState('')
   const [selectedGridId, setSelectedGridId] = useState(UNGROUPED_GRID)
 
   const only = context?.only
@@ -134,6 +139,7 @@ export function NewTerminalModal() {
     setGoal('')
     setCreateMore(false)
     setRunAsAdmin(false)
+    setClaudeConfigDir('')
     setUseRouter9(router9.config.defaultForNewAgents)
     setUnrestricted({
       shell: alwaysStartUnrestricted,
@@ -183,6 +189,7 @@ export function NewTerminalModal() {
       codewhale: false,
     })
     setRunAsAdmin(false)
+    setClaudeConfigDir('')
     setSelectedGridId(UNGROUPED_GRID)
   }
 
@@ -195,9 +202,16 @@ export function NewTerminalModal() {
   )
   const routingRemote = router9.config.mode === 'remote'
 
+  const chosenClaudeAccount =
+    type === 'claude'
+      ? claudeAccounts.find((account) => account.configDir === claudeConfigDir)
+      : undefined
+
   const submit = async () => {
     if (!context?.projectId) return
-    const finalName = selectedAgent.label
+    const finalName = chosenClaudeAccount
+      ? `${selectedAgent.label} · ${chosenClaudeAccount.name}`
+      : selectedAgent.label
     const finalCwd = cwd.trim() || inheritedCwd
     const flag = resolveUnrestrictedFlag(type)
     const extraArgs = unrestricted[type] && flag ? [flag] : undefined
@@ -212,6 +226,7 @@ export function NewTerminalModal() {
         runAsAdmin: type === 'shell' && !orchestrating && runAsAdmin,
         runtimeProfile,
         useRouter9: routingAvailable && useRouter9,
+        claudeConfigDir: chosenClaudeAccount?.configDir,
         initialInput: orchestrating && trimmedGoal ? trimmedGoal : undefined,
       },
     }
@@ -265,6 +280,21 @@ export function NewTerminalModal() {
     title: agent.label,
     icon: <AgentIcon type={agent.type} size={17} theme={terminalTheme} />,
   }))
+
+  const claudeAccountOptions: RowSelectOption[] = [
+    {
+      value: '',
+      title: t('term.claudeAccountDefault'),
+      description: t('term.claudeAccountDefaultDesc'),
+      icon: <UserRound size={15} />,
+    },
+    ...claudeAccounts.map((account) => ({
+      value: account.configDir,
+      title: account.name,
+      description: account.configDir,
+      icon: <UserRound size={15} />,
+    })),
+  ]
 
   const folderPaths = [inheritedCwd, ...recentFolders.map((folder) => folder.path)].filter(
     (path, index, list) =>
@@ -406,6 +436,24 @@ export function NewTerminalModal() {
               side={orchestrating ? t('term.plannerSide') : undefined}
             />
           </div>
+
+          {type === 'claude' && claudeAccounts.length > 0 ? (
+            <div className={styles.field}>
+              <span className={styles.fieldLabel}>
+                <span className={styles.fieldLabelText}>{t('term.claudeAccountLabel')}</span>
+              </span>
+              <RowSelect
+                field="claude-account"
+                ariaLabel={t('term.claudeAccountLabel')}
+                value={chosenClaudeAccount?.configDir ?? ''}
+                options={claudeAccountOptions}
+                onChange={(value) => setClaudeConfigDir(value)}
+                icon={<UserRound size={15} />}
+                title={chosenClaudeAccount?.name ?? t('term.claudeAccountDefault')}
+                side={chosenClaudeAccount ? shortenPath(chosenClaudeAccount.configDir) : undefined}
+              />
+            </div>
+          ) : null}
 
           {isWindows() && type === 'shell' && !orchestrating ? (
             <button

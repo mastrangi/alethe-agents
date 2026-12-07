@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
+import { claudeConfigDirOfTab } from '../../lib/claudeAccounts'
 import { intlLocale, type Locale, type TFunction, useT } from '../../lib/i18n'
 import { resumeSessionInPane } from '../../lib/paneResume'
 import { type ClaudeSessionMeta, listClaudeSessions, snapshotCodexSessions } from '../../lib/tauri'
@@ -99,6 +100,7 @@ export function RecentChatsModal() {
   const targetTab =
     targetTerminal?.tabs.find((item) => item.id === targetTerminal.activeTabId) ?? null
   const cwd = targetTab?.cwd || targetTerminal?.cwd || project?.defaultCwd || ''
+  const targetClaudeConfigDir = claudeConfigDirOfTab(targetTab)
 
   useEffect(() => {
     if (open) setAgent(contextAgent)
@@ -111,7 +113,9 @@ export function RecentChatsModal() {
     setError(null)
     setEntries(null)
     const load = async () => {
-      if (agent === 'claude') return toEntries(await listClaudeSessions(cwd))
+      if (agent === 'claude') {
+        return toEntries(await listClaudeSessions(cwd, targetClaudeConfigDir))
+      }
       const sessions = await snapshotCodexSessions(cwd)
       return sessions.map((session) => ({
         id: session.id,
@@ -134,7 +138,7 @@ export function RecentChatsModal() {
     return () => {
       cancelled = true
     }
-  }, [open, cwd, agent])
+  }, [open, cwd, agent, targetClaudeConfigDir])
 
   const extraArgsFor = (type: 'claude' | 'codex'): string[] => {
     const flag = unrestricted ? UNRESTRICTED_FLAG[type] : null

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 
+import { claudeConfigDirForPty } from '../lib/claudeAccountLookup'
 import { getActiveSessions } from '../lib/sessionResume'
 import { getSessionCost, type SessionCost } from '../lib/tauri'
 import { useTerminalsStore } from './terminalsStore'
@@ -54,7 +55,12 @@ export const useAgentCostStore = create<AgentCostState>((set) => ({
     const results = await Promise.all(
       live.map(async (s) => {
         try {
-          const cost = await getSessionCost(s.agent, s.cwd, s.sessionId)
+          const cost = await getSessionCost(
+            s.agent,
+            s.cwd,
+            s.sessionId,
+            s.agent === 'claude' ? claudeConfigDirForPty(s.ptyId) : undefined,
+          )
           return { ...s, cost, updatedAt: Date.now() } as AgentCostEntry
         } catch {
           return null

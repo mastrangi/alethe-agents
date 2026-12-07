@@ -72,6 +72,8 @@ export type XTermViewProps = {
   readOnly?: boolean
   runtimeProfile?: AgentRuntimeProfile
   useRouter9?: boolean
+  /** Claude only: the account's `CLAUDE_CONFIG_DIR`; absent for the default account. */
+  claudeConfigDir?: string
   terminalTheme?: Theme
   onSpawned?: (id: string) => void
   onSessionId?: (id: string | undefined) => void
@@ -104,6 +106,7 @@ export function XTermView({
 
   runtimeProfile = 'lean',
   useRouter9 = false,
+  claudeConfigDir,
   terminalTheme = 'dark',
   onSpawned,
   onSessionId,
@@ -381,6 +384,7 @@ export function XTermView({
     readOnly,
     runtimeProfile,
     useRouter9,
+    claudeConfigDir,
     terminalTheme,
     cliPathOverride,
     sessionPersistenceKey,

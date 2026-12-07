@@ -20,6 +20,7 @@ import { useUiStore } from '../../../stores/uiStore'
 import { AgentIcon } from '../../icons/AgentIcons'
 import controls from '../controls.module.css'
 import styles from '../PreferencesModal.module.css'
+import { ClaudeAccountsSection } from './ClaudeAccountsSection'
 import { CustomAgentsSection } from './CustomAgentsSection'
 import { SettingsSection } from './primitives'
 
@@ -265,6 +266,14 @@ export function TerminalPage({ enabledCount }: { enabledCount: number }) {
           />
           <span>{t('prefs.claudeFullscreenEnable')}</span>
         </label>
+      </SettingsSection>
+
+      <SettingsSection
+        id="claude-accounts"
+        title={t('prefs.claudeAccounts')}
+        description={t('prefs.claudeAccountsDesc')}
+      >
+        <ClaudeAccountsSection />
       </SettingsSection>
 
       <SettingsSection

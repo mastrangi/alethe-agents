@@ -1256,6 +1256,22 @@ export const ptBR: Record<MessageKey, string> = {
   'prefs.claudeFullscreen': 'Renderização em tela cheia do Claude Code',
   'prefs.claudeFullscreenDesc':
     'O renderer de tela cheia do Claude Code desenha a conversa na tela alternativa e toma o mouse, como o vim. O Alethe usa o renderer clássico, então o wheel, o scrollback e a busca ficam com a pane — o mesmo terreno que o Codex recebe.',
+  'prefs.claudeAccounts': 'Contas do Claude Code',
+  'prefs.claudeAccountsDesc':
+    'Use o Claude Code com mais de uma conta, totalmente separadas. Cada conta fica numa pasta própria (CLAUDE_CONFIG_DIR), com login, skills, memória e servidores MCP próprios. Escolha a conta ao abrir um terminal do Claude em Nova sessão.',
+  'prefs.claudeAccountsName': 'Nome',
+  'prefs.claudeAccountsNamePlaceholder': 'Trabalho',
+  'prefs.claudeAccountsFolder': 'Pasta de configuração',
+  'prefs.claudeAccountsFolderPlaceholder': '/Users/voce/.claude-trabalho',
+  'prefs.claudeAccountsPickFolder': 'Escolher pasta',
+  'prefs.claudeAccountsAdd': 'Adicionar conta',
+  'prefs.claudeAccountsRemove': 'Remover {name}',
+  'prefs.claudeAccountsHint':
+    'Na primeira vez, abra um terminal do Claude na conta nova e rode /login. Remover a conta aqui não apaga a pasta.',
+  'prefs.claudeAccountsErrorName': 'Dê um nome para a conta.',
+  'prefs.claudeAccountsErrorFolder': 'Use o caminho completo de uma pasta (começa com /).',
+  'prefs.claudeAccountsErrorTaken': 'Outra conta já usa essa pasta.',
+  'prefs.claudeAccountsErrorLimit': 'Você chegou ao limite de 12 contas.',
   'prefs.claudeFullscreenEnable':
     'Deixar o renderer de tela cheia do Claude Code assumir (estilo vim)',
   'prefs.cliPaths': 'Caminhos dos CLIs',
@@ -1963,6 +1979,7 @@ export const ptBR: Record<MessageKey, string> = {
   'term.workersOnScreenDesc': 'Abre cada worker como um painel ao vivo ao lado do planner.',
   'term.createMore': 'Criar mais',
   'term.createOrchestration': 'Criar orquestração',
+  'term.claudeAccountBadgeLabel': 'Conta do Claude · {name} ({folder})',
   'term.wslBadgeLabel': 'Rodando dentro do WSL · {distro}',
   'term.wslPick': 'WSL',
   'term.wslPickTitle': 'Abrir uma pasta dentro de uma distro WSL',
@@ -1983,6 +2000,9 @@ export const ptBR: Record<MessageKey, string> = {
   'term.unrestrictedOn': 'Ativado',
   'term.unrestrictedOff': 'Desativado',
   'term.alwaysUnrestricted': 'Sempre iniciar com o modo irrestrito',
+  'term.claudeAccountLabel': 'Conta do Claude',
+  'term.claudeAccountDefault': 'Conta padrão',
+  'term.claudeAccountDefaultDesc': 'O login de sempre, em ~/.claude',
   'term.runtimeProfile': 'Perfil do runtime',
   'term.runtimeProfile.full': 'Completo',
   'term.runtimeProfile.full.desc':

@@ -49,8 +49,9 @@ export async function getSessionCost(
   agent: string,
   cwd: string,
   sessionId: string,
+  configDir?: string,
 ): Promise<SessionCost> {
-  return invoke<SessionCost>('get_session_cost', { agent, cwd, sessionId })
+  return invoke<SessionCost>('get_session_cost', { agent, cwd, sessionId, configDir })
 }
 
 export async function getTranscriptCost(path: string, agent?: string): Promise<SessionCost> {
@@ -81,12 +82,20 @@ export type CodexSessionSnapshot = {
   started_at?: string | null
 }
 
-export async function snapshotClaudeSessions(cwd: string): Promise<ClaudeSessionSnapshot[]> {
-  return invoke<ClaudeSessionSnapshot[]>('snapshot_claude_sessions', { cwd })
+// `configDir` is the Claude account's `CLAUDE_CONFIG_DIR`; leave it out for the default account.
+export async function snapshotClaudeSessions(
+  cwd: string,
+  configDir?: string,
+): Promise<ClaudeSessionSnapshot[]> {
+  return invoke<ClaudeSessionSnapshot[]>('snapshot_claude_sessions', { cwd, configDir })
 }
 
-export async function claudeSessionExists(cwd: string, sessionId: string): Promise<boolean> {
-  return invoke<boolean>('claude_session_exists', { cwd, sessionId })
+export async function claudeSessionExists(
+  cwd: string,
+  sessionId: string,
+  configDir?: string,
+): Promise<boolean> {
+  return invoke<boolean>('claude_session_exists', { cwd, sessionId, configDir })
 }
 
 export async function snapshotCodexSessions(cwd: string): Promise<CodexSessionSnapshot[]> {
@@ -97,15 +106,19 @@ export async function getCodexSessionTitle(sessionId: string): Promise<string | 
   return invoke<string | null>('get_codex_session_title', { sessionId })
 }
 
-export async function listClaudeSessions(cwd: string): Promise<ClaudeSessionMeta[]> {
-  return invoke<ClaudeSessionMeta[]>('list_claude_sessions', { cwd })
+export async function listClaudeSessions(
+  cwd: string,
+  configDir?: string,
+): Promise<ClaudeSessionMeta[]> {
+  return invoke<ClaudeSessionMeta[]>('list_claude_sessions', { cwd, configDir })
 }
 
 export async function getClaudeSessionTitle(
   cwd: string,
   sessionId: string,
+  configDir?: string,
 ): Promise<string | null> {
-  return invoke<string | null>('get_claude_session_title', { cwd, sessionId })
+  return invoke<string | null>('get_claude_session_title', { cwd, sessionId, configDir })
 }
 
 // --- OpenCode Sessions ---

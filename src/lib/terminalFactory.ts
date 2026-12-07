@@ -62,6 +62,7 @@ export function makeDefaultTerminal(args: {
     handoff?: AgentHandoffBootstrap
     runtimeProfile?: AgentRuntimeProfile
     useRouter9?: boolean
+    claudeConfigDir?: string
     ptyId?: string
   }
   worktreeAgentId?: string
@@ -97,6 +98,8 @@ export function makeDefaultTerminal(args: {
         handoff: args.firstTab.handoff,
         runtimeProfile: args.firstTab.runtimeProfile,
         useRouter9: args.firstTab.useRouter9,
+        claudeConfigDir:
+          args.firstTab.type === 'claude' ? args.firstTab.claudeConfigDir || undefined : undefined,
       },
     ],
   }

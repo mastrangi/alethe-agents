@@ -19,6 +19,7 @@ import {
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 
 import { restartAgentTab } from '../../lib/agentTabRestart'
+import { claudeConfigDirOfTab } from '../../lib/claudeAccounts'
 import { graphifyRepoOf } from '../../lib/claudeMcpConfigs'
 import { buildGhosttyCommand } from '../../lib/ghosttyCommand'
 import { useT } from '../../lib/i18n'
@@ -45,6 +46,7 @@ import { GhosttySurface } from '../GhosttySurface'
 import { AgentIcon, VSCodeIcon } from '../icons/AgentIcons'
 import { SubTabsLane } from '../SubTabsLane'
 import { XTermView } from '../XTermView'
+import { ClaudeAccountBadge } from './ClaudeAccountBadge'
 import styles from './TerminalPane.module.css'
 import { WslBadge } from './WslBadge'
 
@@ -326,6 +328,7 @@ export const TerminalPane = memo(function TerminalPane({
   const sessionTitleAgentType =
     activeTab?.type === 'claude' || activeTab?.type === 'codex' ? activeTab.type : null
   const sessionTitleId = sessionTitleAgentType ? activeTab?.sessionId : undefined
+  const sessionClaudeConfigDir = claudeConfigDirOfTab(activeTab)
 
   const [sessionTitle, setSessionTitle] = useState<string | null>(null)
   useEffect(() => {
@@ -338,7 +341,7 @@ export const TerminalPane = memo(function TerminalPane({
     const fetchTitle = () => {
       const request =
         agentType === 'claude'
-          ? getClaudeSessionTitle(cwd, sessionId)
+          ? getClaudeSessionTitle(cwd, sessionId, sessionClaudeConfigDir)
           : getCodexSessionTitle(sessionId)
       request
         .then((title) => {
@@ -355,7 +358,7 @@ export const TerminalPane = memo(function TerminalPane({
       cancelled = true
       window.clearInterval(intervalId)
     }
-  }, [sessionTitleAgentType, sessionTitleId, cwd])
+  }, [sessionTitleAgentType, sessionTitleId, cwd, sessionClaudeConfigDir])
 
   const hasCustomTabName = Boolean(activeTab && activeTab.name !== activeTab.type)
   const displayName = activeTab
@@ -480,6 +483,7 @@ export const TerminalPane = memo(function TerminalPane({
                     </span>
                   )}
                   <WslBadge cwd={cwd} />
+                  <ClaudeAccountBadge configDir={claudeConfigDirOfTab(activeTab)} />
                 </div>
               </>
             ) : null}
@@ -704,6 +708,7 @@ export const TerminalPane = memo(function TerminalPane({
                   initialInput={activeTab.initialInput}
                   runtimeProfile={activeTab.runtimeProfile}
                   useRouter9={activeTab.useRouter9}
+                  claudeConfigDir={claudeConfigDirOfTab(activeTab)}
                   sessionId={activeTab.sessionId}
                   graphifyRepo={graphifyRepo}
                   gsdWatcherEnabled={gsdWatcherEnabled}

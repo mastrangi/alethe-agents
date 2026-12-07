@@ -240,16 +240,20 @@ pub async fn get_session_cost(
     agent: String,
     cwd: String,
     session_id: String,
+    config_dir: Option<String>,
 ) -> Result<SessionCost, String> {
-    tokio::task::spawn_blocking(move || get_session_cost_inner(agent, cwd, session_id))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || {
+        get_session_cost_inner(agent, cwd, session_id, config_dir.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn get_session_cost_inner(
     agent: String,
     cwd: String,
     session_id: String,
+    config_dir: Option<&str>,
 ) -> Result<SessionCost, String> {
     let by_model: Vec<ModelCost> = match agent.as_str() {
         "codex" => {
@@ -259,7 +263,7 @@ fn get_session_cost_inner(
             vec![parse_codex_cost(&path)]
         }
         "claude" => {
-            let dirs = crate::claude_sessions::project_dirs_for_cwd(&cwd)?;
+            let dirs = crate::claude_sessions::project_dirs_for_cwd_in(&cwd, config_dir)?;
             let mut path: Option<PathBuf> = None;
             for dir in dirs {
                 let candidate = dir.join(format!("{session_id}.jsonl"));

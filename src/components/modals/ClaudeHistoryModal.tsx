@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { claudeConfigDirForPty } from '../../lib/claudeAccountLookup'
 import { intlLocale, type Locale, type TFunction, useT } from '../../lib/i18n'
 import { resumeSessionInPane } from '../../lib/paneResume'
 import { type ClaudeSessionMeta, listClaudeSessions } from '../../lib/tauri'
@@ -59,7 +60,7 @@ export function ClaudeHistoryModal({
     let cancelled = false
     setError(null)
     setSessions(null)
-    listClaudeSessions(cwd)
+    listClaudeSessions(cwd, ptyId ? claudeConfigDirForPty(ptyId) : undefined)
       .then((result) => {
         if (cancelled) return
         setSessions(result)
@@ -72,7 +73,7 @@ export function ClaudeHistoryModal({
     return () => {
       cancelled = true
     }
-  }, [open, cwd])
+  }, [open, cwd, ptyId])
 
   const resumeHere = async (sessionId: string) => {
     if (!ptyId) return

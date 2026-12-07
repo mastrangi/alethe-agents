@@ -1231,6 +1231,22 @@ export const en = {
   'prefs.claudeFullscreen': 'Claude Code fullscreen rendering',
   'prefs.claudeFullscreenDesc':
     "Claude Code's fullscreen renderer draws the conversation on the alternate screen and takes the mouse, like vim. Alethe launches the classic renderer instead, so the wheel, the scrollback and the search stay with the pane — the same ground Codex gets.",
+  'prefs.claudeAccounts': 'Claude Code accounts',
+  'prefs.claudeAccountsDesc':
+    'Run Claude Code on more than one account, kept fully apart. Each account lives in its own folder (CLAUDE_CONFIG_DIR) with its own login, skills, memory and MCP servers. Pick the account when opening a Claude terminal in New session.',
+  'prefs.claudeAccountsName': 'Name',
+  'prefs.claudeAccountsNamePlaceholder': 'Work',
+  'prefs.claudeAccountsFolder': 'Config folder',
+  'prefs.claudeAccountsFolderPlaceholder': '/Users/you/.claude-work',
+  'prefs.claudeAccountsPickFolder': 'Choose folder',
+  'prefs.claudeAccountsAdd': 'Add account',
+  'prefs.claudeAccountsRemove': 'Remove {name}',
+  'prefs.claudeAccountsHint':
+    'The first time, open a Claude terminal on the new account and run /login. Removing an account here keeps its folder on disk.',
+  'prefs.claudeAccountsErrorName': 'Give the account a name.',
+  'prefs.claudeAccountsErrorFolder': 'Use the full path of a folder (it starts with /).',
+  'prefs.claudeAccountsErrorTaken': 'Another account already uses this folder.',
+  'prefs.claudeAccountsErrorLimit': 'You reached the limit of 12 accounts.',
   'prefs.claudeFullscreenEnable': "Let Claude Code's fullscreen renderer take over (vim-style)",
   'prefs.cliPaths': 'Agent CLI paths',
   'prefs.cliPathsDesc':
@@ -1931,6 +1947,7 @@ export const en = {
   'term.workersOnScreenDesc': 'Open each worker as a live pane beside the planner.',
   'term.createMore': 'Create more',
   'term.createOrchestration': 'Create orchestration',
+  'term.claudeAccountBadgeLabel': 'Claude account · {name} ({folder})',
   'term.wslBadgeLabel': 'Running inside WSL · {distro}',
   'term.wslPick': 'WSL',
   'term.wslPickTitle': 'Open a folder inside a WSL distro',
@@ -1951,6 +1968,9 @@ export const en = {
   'term.unrestrictedOn': 'On',
   'term.unrestrictedOff': 'Off',
   'term.alwaysUnrestricted': 'Always start with unrestricted mode',
+  'term.claudeAccountLabel': 'Claude account',
+  'term.claudeAccountDefault': 'Default account',
+  'term.claudeAccountDefaultDesc': 'The usual ~/.claude login',
   'term.runtimeProfile': 'Runtime profile',
   'term.runtimeProfile.full': 'Full',
   'term.runtimeProfile.full.desc':
