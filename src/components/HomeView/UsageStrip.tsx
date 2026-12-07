@@ -1,6 +1,6 @@
 import { Clock, KeyRound, RefreshCw, Route } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { loadClaudeUsage } from '../../lib/claudeUsageCache'
+import { loadClaudeAccountsUsage, loadClaudeUsage } from '../../lib/claudeUsageCache'
 import { getCachedCodexUsage } from '../../lib/codexUsageCache'
 import { getCachedAntigravityUsage } from '../../lib/antigravityUsageCache'
 import { getCachedKimiUsage } from '../../lib/kimiUsageCache'
@@ -13,6 +13,7 @@ import {
   codexHeadlineWindow,
   hasCodexWindow,
   type AntigravityUsage,
+  type ClaudeAccountUsage,
   type ClaudeUsage,
   type CodexUsage,
   deleteOpenRouterManagementKey,
@@ -23,6 +24,7 @@ import { useProjectsStore } from '../../stores/projectsStore'
 import { useUiStore } from '../../stores/uiStore'
 import { AntigravityIcon, ClaudeIcon, CodexIcon, KimiIcon } from '../icons/AgentIcons'
 import { ActivityGraph } from './ActivityGraph'
+import { NO_CLAUDE_ACCOUNTS } from '../../lib/claudeAccounts'
 import styles from './HomeView.module.css'
 
 function formatDiff(diff: number): string {
@@ -63,6 +65,10 @@ function pctNum(v: number): number {
 
 async function refreshClaude(): Promise<void> {
   await loadClaudeUsage(true)
+}
+
+async function refreshClaudeAccounts(): Promise<void> {
+  await loadClaudeAccountsUsage(true)
 }
 
 async function refreshCodex(): Promise<void> {
@@ -307,36 +313,47 @@ function StatCell({ label, value, crit }: { label: string; value: string; crit?:
   )
 }
 
-function ClaudeCard({ usage }: { usage: ClaudeUsage | null }) {
+function ClaudeCard({
+  usage,
+  usageError,
+  accountName,
+}: {
+  usage: ClaudeUsage | null
+  usageError: ClaudeAccountUsage['error']
+  /** An extra account, by the name it was given; absent for the default account. */
+  accountName?: string
+}) {
   const t = useT()
-  const usageError = useUiStore((s) => s.claudeUsageError)
   const accent = 'var(--agent-claude)'
 
   const head = (
     <CardHead
       badgeClass={styles.badgeClaude}
       icon={<ClaudeIcon size={16} />}
-      name="claude code"
-      plan={usage ? 'max · 5x' : undefined}
+      name={accountName ? `claude · ${accountName}` : 'claude code'}
+      plan={usage && !accountName ? 'max · 5x' : undefined}
       accent={accent}
       // A reading kept from before a failed refresh is not live.
       hasData={!!usage && !usageError}
-      onRefresh={refreshClaude}
+      onRefresh={accountName ? refreshClaudeAccounts : refreshClaude}
     />
   )
 
   if (!usage) {
-    const unavailable = usageError === 'unavailable'
+    const [title, hint] =
+      usageError === 'unavailable'
+        ? [t('widget.usageUnavailable'), t('widget.usageUnavailableHint')]
+        : usageError === 'token_expired'
+          ? [t('widget.claudeAccountExpired'), t('widget.claudeAccountExpiredHint')]
+          : accountName
+            ? [t('widget.claudeAccountNoLogin'), t('widget.claudeAccountNoLoginHint')]
+            : [t('widget.noTokenConfigured'), t('widget.connectToSeeUsage')]
     return (
       <div className={styles.usageCard}>
         {head}
         <div className={styles.usageEmpty}>
-          <span className={styles.usageEmptyTitle}>
-            {unavailable ? t('widget.usageUnavailable') : t('widget.noTokenConfigured')}
-          </span>
-          <span className={styles.usageEmptyHint}>
-            {unavailable ? t('widget.usageUnavailableHint') : t('widget.connectToSeeUsage')}
-          </span>
+          <span className={styles.usageEmptyTitle}>{title}</span>
+          <span className={styles.usageEmptyHint}>{hint}</span>
         </div>
       </div>
     )
@@ -981,6 +998,9 @@ export function UsageStrip({
 }) {
   const t = useT()
   const claudeUsage = useUiStore((s) => s.claudeUsage)
+  const claudeUsageError = useUiStore((s) => s.claudeUsageError)
+  const claudeAccountUsage = useUiStore((s) => s.claudeAccountUsage)
+  const claudeAccounts = useProjectsStore((s) => s.preferences.claudeAccounts ?? NO_CLAUDE_ACCOUNTS)
   const codexUsage = useUiStore((s) => s.codexUsage)
   const antigravityUsage = useUiStore((s) => s.antigravityUsage)
   const openrouterUsage = useUiStore((s) => s.openrouterUsage)
@@ -1002,7 +1022,17 @@ export function UsageStrip({
   return (
     <div className={`${styles.usageStrip} ${showActivity ? '' : styles.usageStripTwo}`}>
       {!showClaude ? null : access.claude ? (
-        <ClaudeCard usage={claudeUsage} />
+        <>
+          <ClaudeCard usage={claudeUsage} usageError={claudeUsageError} />
+          {claudeAccounts.map((account) => (
+            <ClaudeCard
+              key={account.id}
+              usage={claudeAccountUsage[account.id]?.usage ?? null}
+              usageError={claudeAccountUsage[account.id]?.error ?? null}
+              accountName={account.name}
+            />
+          ))}
+        </>
       ) : (
         <UsageOffCard providerId="claude" />
       )}

@@ -51,6 +51,53 @@ fn read_credentials_file_with_retry(path: &std::path::Path) -> Option<String> {
     None
 }
 
+/// The Keychain service Claude Code stores an account's login under. The default `~/.claude`
+/// account uses the bare name; one run with `CLAUDE_CONFIG_DIR` set adds the first 8 hex digits of
+/// the SHA-256 of that folder, exactly as the variable was passed.
+fn keychain_service(config_dir: Option<&str>) -> String {
+    use sha2::{Digest, Sha256};
+    match config_dir {
+        None => "Claude Code-credentials".to_string(),
+        Some(dir) => {
+            let digest = hex::encode(Sha256::digest(dir.as_bytes()));
+            format!("Claude Code-credentials-{}", &digest[..8])
+        }
+    }
+}
+
+fn keychain_token(service: &str) -> Option<String> {
+    let mut usernames: Vec<String> = Vec::new();
+    if let Ok(user) = std::env::var("USER").or_else(|_| std::env::var("USERNAME")) {
+        if !user.is_empty() {
+            usernames.push(user);
+        }
+    }
+    for u in ["default", "user", "claude", ""] {
+        usernames.push(u.to_string());
+    }
+    for username in &usernames {
+        if let Ok(entry) = keyring::Entry::new(service, username) {
+            if let Ok(secret) = entry.get_password() {
+                if secret.is_empty() {
+                    continue;
+                }
+                return Some(extract_token_from_secret(&secret));
+            }
+        }
+    }
+    None
+}
+
+/// The token of an extra account, kept in its own `CLAUDE_CONFIG_DIR`: the credentials file in
+/// that folder first (Linux, Windows), then its own Keychain entry (macOS).
+fn discover_account_token(config_dir: &str) -> Option<String> {
+    let dir = crate::claude_sessions::claude_config_dir(Some(config_dir))?;
+    if let Some(tok) = read_credentials_file_with_retry(&dir.join(".credentials.json")) {
+        return Some(tok);
+    }
+    keychain_token(&keychain_service(Some(config_dir.trim())))
+}
+
 /// Try to find the Claude OAuth token.
 fn discover_token() -> Option<String> {
     // 1. Env var
@@ -71,28 +118,7 @@ fn discover_token() -> Option<String> {
     // 3. Keyring (Windows Credential Manager / macOS Keychain).
     //    No macOS o Claude Code grava a entrada com account = username local,
 
-    let service = "Claude Code-credentials";
-    let mut usernames: Vec<String> = Vec::new();
-    if let Ok(user) = std::env::var("USER").or_else(|_| std::env::var("USERNAME")) {
-        if !user.is_empty() {
-            usernames.push(user);
-        }
-    }
-    for u in ["default", "user", "claude", ""] {
-        usernames.push(u.to_string());
-    }
-    for username in &usernames {
-        if let Ok(entry) = keyring::Entry::new(service, username) {
-            if let Ok(secret) = entry.get_password() {
-                if secret.is_empty() {
-                    continue;
-                }
-                return Some(extract_token_from_secret(&secret));
-            }
-        }
-    }
-
-    None
+    keychain_token(&keychain_service(None))
 }
 
 /// ({"claudeAiOauth":{"accessToken":...}}), como no macOS Keychain.
@@ -112,8 +138,17 @@ fn extract_token_from_secret(secret: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn get_claude_usage() -> Result<ClaudeUsage, String> {
-    let token = discover_token().ok_or_else(|| "no_token".to_string())?;
+pub async fn get_claude_usage(config_dir: Option<String>) -> Result<ClaudeUsage, String> {
+    // No folder, or an empty one, is the default account, read as it always was.
+    let account = config_dir
+        .as_deref()
+        .map(str::trim)
+        .filter(|dir| !dir.is_empty());
+    let token = match account {
+        Some(dir) => discover_account_token(dir),
+        None => discover_token(),
+    }
+    .ok_or_else(|| "no_token".to_string())?;
 
     let client = http_client();
     let resp = client
@@ -124,6 +159,10 @@ pub async fn get_claude_usage() -> Result<ClaudeUsage, String> {
         .await
         .map_err(|e| format!("request failed: {e}"))?;
 
+    // Claude Code renews its token only while it runs, so an account left unused shows up here.
+    if resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err("token_expired".to_string());
+    }
     if !resp.status().is_success() {
         return Err(format!("API returned {}", resp.status()));
     }
@@ -260,6 +299,15 @@ mod tests {
 
         assert_eq!(usage.seven_day_opus.utilization, 12.0);
         assert!(usage.model_limits.is_empty());
+    }
+
+    #[test]
+    fn keychain_service_matches_claude_code() {
+        assert_eq!(super::keychain_service(None), "Claude Code-credentials");
+        assert_eq!(
+            super::keychain_service(Some("/Users/someone/.claude-teams")),
+            "Claude Code-credentials-c03922c6"
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Check, Settings2 } from 'lucide-react'
 import { UsageStrip } from '../HomeView/UsageStrip'
 import { getCachedAntigravityUsage } from '../../lib/antigravityUsageCache'
-import { loadClaudeUsage } from '../../lib/claudeUsageCache'
+import { loadClaudeAccountsUsage, loadClaudeUsage } from '../../lib/claudeUsageCache'
 import { getCachedCodexUsage } from '../../lib/codexUsageCache'
 import { getCachedKimiUsage } from '../../lib/kimiUsageCache'
 import { getCachedOpenRouterUsage } from '../../lib/openrouterUsageCache'
@@ -84,9 +84,10 @@ export function AiUsageModal() {
   const preferences = useProjectsStore((state) => state.preferences)
   const [editing, setEditing] = useState(false)
 
-  const visibleProviders = USAGE_PROVIDERS.filter(
-    (provider) => preferences[provider.usagePrefKey],
-  ).length
+  // Each extra Claude account is a card of its own next to the default one.
+  const visibleProviders =
+    USAGE_PROVIDERS.filter((provider) => preferences[provider.usagePrefKey]).length +
+    (preferences.usageShowClaude && claudeAccess ? (preferences.claudeAccounts ?? []).length : 0)
   // The card grid needs ~300px per provider to stay readable; grow the modal so
   // four or more providers still fit side by side instead of wrapping a lone card.
   const width = visibleProviders <= 3 ? 920 : Math.min(920 + (visibleProviders - 3) * 300, 1600)
@@ -96,7 +97,10 @@ export function AiUsageModal() {
     if (!open) return
     let cancelled = false
     // Claude writes its own result: a refused refresh keeps the last reading instead of blanking it.
-    if (claudeAccess) void loadClaudeUsage(true)
+    if (claudeAccess) {
+      void loadClaudeUsage(true)
+      void loadClaudeAccountsUsage(true)
+    }
     if (codexAccess) {
       void getCachedCodexUsage(true).then(
         (usage) => !cancelled && setCodexUsage(usage),

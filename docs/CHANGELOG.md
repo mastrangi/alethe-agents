@@ -12,6 +12,7 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ### Added
 
+- **Usage of every Claude account.** Each extra Claude Code account gets its own card in the usage panel and its own lines under the Claude pill in the title bar, read from that account's own login. An account not used lately says its login expired instead of failing.
 - **Several Claude Code accounts, kept apart.** Preferences → Terminal and agents → Claude Code
   accounts adds accounts by name and config folder. Each one runs Claude with its own
   `CLAUDE_CONFIG_DIR`, so its login, skills, memory and MCP servers never mix with the default

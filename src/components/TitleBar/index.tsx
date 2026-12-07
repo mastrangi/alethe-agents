@@ -29,7 +29,7 @@ import { requestAppClose } from '../../hooks/useCloseConfirmation'
 import { useRouter9Runtime } from '../../hooks/useRouter9Runtime'
 import { usePolling } from '../../hooks/usePolling'
 import { getCachedAntigravityUsage } from '../../lib/antigravityUsageCache'
-import { loadClaudeUsage } from '../../lib/claudeUsageCache'
+import { loadClaudeAccountsUsage, loadClaudeUsage } from '../../lib/claudeUsageCache'
 import { getCachedCodexUsage } from '../../lib/codexUsageCache'
 import { getCachedKimiUsage } from '../../lib/kimiUsageCache'
 import { useT } from '../../lib/i18n'
@@ -275,6 +275,7 @@ export function TitleBar() {
   const setActiveView = useUiStore((s) => s.setActiveView)
   const ramMb = useUiStore((s) => s.ramMb)
   const claudeUsage = useUiStore((s) => s.claudeUsage)
+  const claudeAccountUsage = useUiStore((s) => s.claudeAccountUsage)
   const claudeUsageStale = useUiStore((s) => s.claudeUsageError !== null)
   const codexUsage = useUiStore((s) => s.codexUsage)
   const antigravityUsage = useUiStore((s) => s.antigravityUsage)
@@ -361,6 +362,7 @@ export function TitleBar() {
       if (!activeRef.current) return
       const usage = await loadClaudeUsage()
       if (usage && !isCancelled()) observeClaudeReset(usage)
+      if (!isCancelled()) await loadClaudeAccountsUsage()
     },
     CLAUDE_POLL_INTERVAL_MS,
     usageAccess.claude,
@@ -799,6 +801,36 @@ export function TitleBar() {
                     {t('widget.resetLabel', { w: '5h' })} ·{' '}
                     {formatResetTime(claudeUsage.five_hour.resets_at)}
                   </div>
+                  {(preferences.claudeAccounts ?? []).map((account) => {
+                    const reading = claudeAccountUsage[account.id]?.usage
+                    return (
+                      <div key={account.id}>
+                        <div className={styles.usagePopoverTitle}>{account.name}</div>
+                        {reading ? (
+                          <>
+                            <div className={styles.usagePopoverLine}>
+                              <span>{t('widget.usage5h')}</span>
+                              <strong>{formatPct(reading.five_hour.utilization)}</strong>
+                            </div>
+                            <div className={styles.usagePopoverLine}>
+                              <span>{t('widget.week')}</span>
+                              <strong>{formatPct(reading.seven_day.utilization)}</strong>
+                            </div>
+                          </>
+                        ) : (
+                          <div className={styles.usagePopoverLine}>
+                            <span>
+                              {claudeAccountUsage[account.id]?.error === 'token_expired'
+                                ? t('widget.claudeAccountExpired')
+                                : claudeAccountUsage[account.id]?.error === 'no_token'
+                                  ? t('widget.claudeAccountNoLogin')
+                                  : '—'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               </div>
             ) : null}

@@ -174,7 +174,7 @@ export function PlaybooksEditor({
   useEffect(() => {
     let live = true
     void readLiveUsage({
-      claude: claudeAccess ? getClaudeUsage : undefined,
+      claude: claudeAccess ? () => getClaudeUsage() : undefined,
       codex: codexAccess ? getCachedCodexUsage : undefined,
     }).then((usage) => {
       if (!live) return

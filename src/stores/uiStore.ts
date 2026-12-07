@@ -11,9 +11,10 @@ import {
 import { basename } from '../lib/paths'
 import type {
   AntigravityUsage,
-  KimiUsage,
+  ClaudeAccountUsage,
   ClaudeUsage,
   CodexUsage,
+  KimiUsage,
   MemoryStats,
   OpenRouterUsage,
   RuntimeSnapshot,
@@ -100,6 +101,8 @@ type UiState = {
   claudeUsage: ClaudeUsage | null
   /** Why the last Claude usage read failed; null after a successful one. */
   claudeUsageError: 'no_token' | 'unavailable' | null
+  /** Usage of each extra Claude account, by account id. The default account stays in claudeUsage. */
+  claudeAccountUsage: Record<string, ClaudeAccountUsage>
   codexUsage: CodexUsage | null
   antigravityUsage: AntigravityUsage | null
   kimiUsage: KimiUsage | null
@@ -172,6 +175,7 @@ type UiState = {
   clearMemoryHistory: () => void
   setClaudeUsage: (value: ClaudeUsage | null) => void
   setClaudeUsageError: (value: 'no_token' | 'unavailable' | null) => void
+  setClaudeAccountUsage: (value: Record<string, ClaudeAccountUsage>) => void
   setCodexUsage: (value: CodexUsage | null) => void
   setAntigravityUsage: (value: AntigravityUsage | null) => void
   setKimiUsage: (value: KimiUsage | null) => void
@@ -228,6 +232,7 @@ export const useUiStore = create<UiState>((set) => ({
   memoryHistory: [],
   claudeUsage: null,
   claudeUsageError: null,
+  claudeAccountUsage: {},
   codexUsage: null,
   antigravityUsage: null,
   kimiUsage: null,
@@ -285,6 +290,7 @@ export const useUiStore = create<UiState>((set) => ({
   clearMemoryHistory: () => set({ memoryHistory: [] }),
   setClaudeUsage: (value) => set({ claudeUsage: value }),
   setClaudeUsageError: (value) => set({ claudeUsageError: value }),
+  setClaudeAccountUsage: (value) => set({ claudeAccountUsage: value }),
   setCodexUsage: (value) => set({ codexUsage: value }),
   setAntigravityUsage: (value) => set({ antigravityUsage: value }),
   setKimiUsage: (value) => set({ kimiUsage: value }),

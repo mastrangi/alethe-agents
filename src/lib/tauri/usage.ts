@@ -31,8 +31,21 @@ export type ClaudeUsage = {
   model_limits?: ClaudeModelLimit[]
 }
 
-export async function getClaudeUsage(): Promise<ClaudeUsage> {
-  return withUsageAccess('claude', () => invoke<ClaudeUsage>('get_claude_usage'))
+/** The last reading of an extra Claude account: its usage, or why there is none. */
+export type ClaudeAccountUsage = {
+  usage: ClaudeUsage | null
+  /** `token_expired`: the account was not used lately, so Claude Code did not renew its login. */
+  error: 'no_token' | 'token_expired' | 'unavailable' | null
+}
+
+/**
+ * Claude usage of one account: the default `~/.claude` one without `configDir`, or an extra account
+ * by the folder it runs in (its `CLAUDE_CONFIG_DIR`).
+ */
+export async function getClaudeUsage(configDir?: string): Promise<ClaudeUsage> {
+  return withUsageAccess('claude', () =>
+    invoke<ClaudeUsage>('get_claude_usage', { configDir: configDir ?? null }),
+  )
 }
 
 export type CodexUsageWindow = {
