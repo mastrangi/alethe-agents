@@ -1410,6 +1410,8 @@ export const zhCN: Record<MessageKey, string> = {
   'whatsNew.close': '明白了',
   'whatsNew.update': '查看更新',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v179.note1':
+    '无需重新打开 Alethe 即可看到更新提示：每 30 分钟以及回到窗口时都会检查新版本。',
   'whatsNew.v178.note1':
     'Mac 上无需登录即可使用 Spotify：侧边栏显示 Spotify 应用正在播放的歌曲，悬停时可上一首、播放/暂停、下一首。',
   'whatsNew.v178.note2':

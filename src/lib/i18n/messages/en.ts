@@ -1633,6 +1633,8 @@ export const en = {
   'whatsNew.close': 'Got it',
   'whatsNew.update': 'View update',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v179.note1':
+    'The update notice shows up without reopening Alethe: it looks for a new release every 30 minutes and when you come back to the window.',
   'whatsNew.v178.note1':
     'Spotify on the Mac without signing in: the sidebar shows what the Spotify app is playing, with previous, play/pause and next on hover.',
   'whatsNew.v178.note2':

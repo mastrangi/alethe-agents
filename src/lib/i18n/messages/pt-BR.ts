@@ -1664,6 +1664,8 @@ export const ptBR: Record<MessageKey, string> = {
   'whatsNew.close': 'Entendi',
   'whatsNew.update': 'Ver atualização',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v179.note1':
+    'O aviso de atualização aparece sem reabrir o Alethe: ele procura versão nova a cada 30 minutos e quando você volta para a janela.',
   'whatsNew.v178.note1':
     'Spotify no Mac sem login: a barra lateral mostra o que o app do Spotify está tocando, com anterior, tocar/pausar e próxima ao passar o mouse.',
   'whatsNew.v178.note2':
