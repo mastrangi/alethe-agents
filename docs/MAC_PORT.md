@@ -36,6 +36,9 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `n/a` · `platform` · feat(updater): check for updates every 30 minutes and on window focus
+  - Files: `src/hooks/useUpdateCheck.ts`, `src/App.tsx`
+  - Contract: none; the Mac app has its own update channel.
 - `pending` · `contract` · feat(spotify): Now Playing from the Spotify app on the Mac, playback controls, and the track in friends presence
   - Files: `src-tauri/src/spotify_local.rs`, `src-tauri/Info.plist`, `src/hooks/useNowPlaying.ts`, `src/stores/nowPlayingStore.ts`, `src/components/SidebarNowPlaying/index.tsx`, `src/lib/friends/presence.ts`, `src/hooks/useFriends.ts`, `src/components/modals/FriendsModal.tsx`, `server/friends/main.py`
   - Contract: new commands `spotify_local_current` (same `NowPlaying` shape as `spotify_get_current`; `null` off macOS or when Spotify is closed or stopped; fails with `spotify_local_denied` when the Apple Events permission is refused) and `spotify_local_control { action: 'playpause' | 'next' | 'previous' }`; the local app wins over the Web API when both have a track. `preferences.friendsSharing.shareListening` (default `true`); presence may carry `listening { track, artist }` (≤120 chars each, only while playing). `Info.plist` gains `NSAppleEventsUsageDescription`.

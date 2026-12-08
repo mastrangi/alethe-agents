@@ -10,6 +10,11 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+### Changed
+
+- **Update notice without reopening the app.** Alethe now looks for a new release every 30 minutes
+  and when you come back to the window, not only at startup.
+
 ## [1.7.8] — 2026-12-08
 
 ### Added

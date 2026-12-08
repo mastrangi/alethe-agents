@@ -68,6 +68,7 @@ import { usePlaybooksSync } from './hooks/usePlaybooksSync'
 import { useRemoteControlService } from './hooks/useRemoteControlService'
 import { useResourceSupervisor } from './hooks/useResourceSupervisor'
 import { useRouter9AutoStart } from './hooks/useRouter9AutoStart'
+import { useUpdateCheck } from './hooks/useUpdateCheck'
 import { useWorkersOnScreen } from './hooks/useWorkersOnScreen'
 import { startActivityTracker } from './lib/activityTracker'
 import { resumeAgentCanvasMirror } from './lib/agentCanvasMirror'
@@ -86,7 +87,6 @@ import {
 } from './lib/tauri'
 import { loadThemeIconBytes } from './lib/themeIcons'
 import { useAppliedTheme } from './lib/themes'
-import { checkForUpdate } from './lib/updater'
 import { useSidebarViews } from './lib/viewPlacement'
 import { useProjectsStore } from './stores/projectsStore'
 import { useUiStore } from './stores/uiStore'
@@ -442,20 +442,7 @@ export default function App() {
     [],
   )
 
-  useEffect(() => {
-    if (!hydrated) return
-    let cancelled = false
-    void checkForUpdate()
-      .then((info) => {
-        if (!cancelled) useUiStore.getState().setUpdateInfo(info)
-      })
-      .catch((error) => {
-        console.error('[update] checagem de fundo falhou:', error)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [hydrated])
+  useUpdateCheck(hydrated)
 
   const storedRuleSets = useProjectsStore((state) => state.preferences.workerRuleSets)
   const rulesPublishTokenRef = useRef(0)
