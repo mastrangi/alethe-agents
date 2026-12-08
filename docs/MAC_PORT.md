@@ -36,6 +36,9 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `n/a` · `platform` · fix(updater): allow the separate download and install updater commands
+  - Files: `src-tauri/capabilities/default.json`
+  - Contract: none; Tauri capability only.
 - `n/a` · `platform` · feat(updater): check for updates every 30 minutes and on window focus
   - Files: `src/hooks/useUpdateCheck.ts`, `src/App.tsx`
   - Contract: none; the Mac app has its own update channel.
