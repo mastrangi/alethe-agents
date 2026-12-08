@@ -1,22 +1,45 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { getLocale, translate } from '../lib/i18n'
+import { isMacOS } from '../lib/platform'
 import { readScopedStorage, writeScopedStorage } from '../lib/storageNamespace'
 import {
   type NowPlaying,
   type SpotifyCredentials,
   spotifyGetCurrent,
+  type SpotifyLocalAction,
+  spotifyLocalControl,
+  spotifyLocalCurrent,
   spotifyLogin,
   spotifyLogout,
   spotifyStatus,
 } from '../lib/tauri'
+import { type NowPlayingSource, useNowPlayingStore } from '../stores/nowPlayingStore'
 import { useProjectsStore } from '../stores/projectsStore'
 
 const POLL_MS = 8000
 const LAST_TRACK_KEY = 'home.nowPlaying.last'
 
+type Fetched = { np: NowPlaying; source: NowPlayingSource } | null
+
 let statusRequest: Promise<boolean> | null = null
-let currentRequest: { key: string; promise: Promise<NowPlaying | null> } | null = null
+let currentRequest: { key: string; promise: Promise<Fetched> } | null = null
+/** Set once macOS says Alethe may not control Spotify, so the app stops asking this session. */
+let localDenied = false
+
+function localAvailable(): boolean {
+  return !localDenied && isMacOS()
+}
+
+async function fetchLocal(): Promise<NowPlaying | null> {
+  if (!localAvailable()) return null
+  try {
+    return await spotifyLocalCurrent()
+  } catch (err) {
+    if (String(err).includes('spotify_local_denied')) localDenied = true
+    return null
+  }
+}
 
 function getSpotifyStatus(): Promise<boolean> {
   if (!statusRequest) {
@@ -28,11 +51,23 @@ function getSpotifyStatus(): Promise<boolean> {
   return statusRequest
 }
 
-function getCurrentTrack(clientId?: string): Promise<NowPlaying | null> {
-  const key = clientId ?? ''
+/**
+ * The Spotify app on this Mac wins: it needs no sign-in and allows playback control. The Web API
+ * covers everything else (other OSes, or music playing on another device).
+ */
+async function fetchTrack(clientId: string | undefined, web: boolean): Promise<Fetched> {
+  const local = await fetchLocal()
+  if (local) return { np: local, source: 'local' }
+  if (!web) return null
+  const np = await spotifyGetCurrent({ clientId })
+  return np ? { np, source: 'web' } : null
+}
+
+function getCurrentTrack(clientId: string | undefined, web: boolean): Promise<Fetched> {
+  const key = `${clientId ?? ''}|${web}`
   if (currentRequest?.key === key) return currentRequest.promise
 
-  const request = spotifyGetCurrent({ clientId })
+  const request = fetchTrack(clientId, web)
   const promise = request.finally(() => {
     if (currentRequest?.promise === promise) currentRequest = null
   })
@@ -65,11 +100,14 @@ export type NowPlayingState = {
   connected: boolean | null
 
   current: NowPlaying | null
+  /** Where `current` came from; playback controls exist only for `local`. */
+  source: NowPlayingSource | null
   error: string | null
   loading: boolean
   connect: () => Promise<void>
   disconnect: () => Promise<void>
   refresh: () => Promise<void>
+  control: (action: SpotifyLocalAction) => Promise<void>
 }
 
 export function useNowPlaying(enabled: boolean): NowPlayingState {
@@ -79,6 +117,7 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
   const [connected, setConnected] = useState<boolean | null>(null)
 
   const [current, setCurrent] = useState<NowPlaying | null>(() => loadLastTrack())
+  const [source, setSource] = useState<NowPlayingSource | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -93,20 +132,24 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
 
   const fetchCurrent = useCallback(async () => {
     try {
-      const np = await getCurrentTrack(credentials.clientId)
+      const fetched = await getCurrentTrack(credentials.clientId, connected === true)
       if (cancelledRef.current) return
-      if (np) {
-        setCurrent(np)
-        saveLastTrack(np)
+      if (fetched) {
+        setCurrent(fetched.np)
+        setSource(fetched.source)
+        saveLastTrack(fetched.np)
+        useNowPlayingStore.setState({ current: fetched.np, source: fetched.source })
       } else {
         setCurrent((previous) => (previous ? { ...previous, playing: false } : null))
+        setSource(null)
+        useNowPlayingStore.setState({ current: null, source: null })
       }
       setError(null)
     } catch (err) {
       if (cancelledRef.current) return
       setError(String(err))
     }
-  }, [credentials])
+  }, [credentials, connected])
 
   // Check the connection once on mount. Concurrent widgets share the same request.
   useEffect(() => {
@@ -126,7 +169,7 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
 
   // Poll while visible. Concurrent widgets share each in-flight backend request.
   useEffect(() => {
-    if (!enabled || !connected) return
+    if (!enabled || (!connected && !localAvailable())) return
     void fetchCurrent()
     const id = setInterval(fetchCurrent, POLL_MS)
     return () => clearInterval(id)
@@ -154,6 +197,18 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
     }
   }
 
+  const control = async (action: SpotifyLocalAction) => {
+    try {
+      await spotifyLocalControl(action)
+    } catch (err) {
+      if (String(err).includes('spotify_local_denied')) localDenied = true
+      setError(String(err))
+      return
+    }
+    // Spotify needs a moment to switch tracks before it reports the new one.
+    window.setTimeout(() => void fetchCurrent(), 350)
+  }
+
   const disconnect = async () => {
     await spotifyLogout()
     setConnected(false)
@@ -163,10 +218,12 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
   return {
     connected,
     current,
+    source,
     error,
     loading,
     connect,
     disconnect,
     refresh: fetchCurrent,
+    control,
   }
 }

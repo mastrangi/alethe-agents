@@ -131,4 +131,30 @@ describe('friends presence', () => {
     )
     expect(expired.statusText).toBeUndefined()
   })
+  it('shares the track playing only while the person allows it', () => {
+    const base = { shareOnline: true, sharedProjectIds: [] }
+    const song = { track: ' Song ', artist: 'Band' }
+    const shared = buildPresence(projects, ptys, normalizeFriendsSharing(base), null, 1000, song)
+    expect(shared.listening).toEqual({ track: 'Song', artist: 'Band' })
+    const hidden = buildPresence(
+      projects,
+      ptys,
+      normalizeFriendsSharing({ ...base, shareListening: false }),
+      null,
+      1000,
+      song,
+    )
+    expect(hidden.listening).toBeUndefined()
+    const nothing = buildPresence(projects, ptys, normalizeFriendsSharing(base), null, 1000, null)
+    expect(nothing.listening).toBeUndefined()
+    const offline = buildPresence(
+      projects,
+      ptys,
+      normalizeFriendsSharing({ ...base, shareOnline: false }),
+      null,
+      1000,
+      song,
+    )
+    expect(offline.listening).toBeUndefined()
+  })
 })

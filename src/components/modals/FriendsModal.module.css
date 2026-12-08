@@ -137,6 +137,13 @@
   font-size: 10.5px;
 }
 
+.friendText .listening {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--status-online);
+}
+
 .avatarWrap {
   position: relative;
   display: inline-flex;
@@ -483,11 +490,26 @@
 
 .bookLine {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   margin: 0;
   color: var(--fg-muted);
   font-size: 12px;
+}
+
+.bookLine > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.bookLine ul {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .notice {
@@ -520,6 +542,27 @@ button.meName {
   border: 1px solid var(--border);
   border-radius: 50%;
   color: var(--accent);
+}
+
+.listeningLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.listeningLine svg {
+  flex: none;
+  color: var(--status-online);
+}
+.listeningLine strong {
+  overflow: hidden;
+  color: var(--fg);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .statusLine {

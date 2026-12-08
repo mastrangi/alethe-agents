@@ -17,5 +17,6 @@ export function normalizeFriendsSharing(raw: unknown): FriendsSharing {
         : null,
     notifyMessages: value.notifyMessages !== false,
     notifyOnline: value.notifyOnline !== false,
+    shareListening: value.shareListening !== false,
   }
 }

@@ -5,6 +5,7 @@ import { normalizeFriendsSharing } from '../lib/friends/sharing'
 import { summarizeHistory, type TokenSummary } from '../lib/friends/tokens'
 import { getTokenHistory } from '../lib/tauri'
 import { useFriendsStore } from '../stores/friendsStore'
+import { useNowPlayingStore } from '../stores/nowPlayingStore'
 import { useProjectsStore } from '../stores/projectsStore'
 import { useTerminalsStore } from '../stores/terminalsStore'
 
@@ -28,10 +29,18 @@ export function useFriends(hydrated: boolean): void {
       presenceTimer = null
       const { projects, preferences } = useProjectsStore.getState()
       const sharing = normalizeFriendsSharing(preferences.friendsSharing)
+      const playing = useNowPlayingStore.getState().current
       useFriendsStore
         .getState()
         .publishPresence(
-          buildPresence(projects, useTerminalsStore.getState().byPtyId, sharing, tokens),
+          buildPresence(
+            projects,
+            useTerminalsStore.getState().byPtyId,
+            sharing,
+            tokens,
+            Date.now(),
+            playing?.playing ? { track: playing.track, artist: playing.artist } : null,
+          ),
         )
       // Take the status line down when it runs out, even if nothing else changes.
       if (statusTimer !== null) window.clearTimeout(statusTimer)
@@ -65,6 +74,14 @@ export function useFriends(hydrated: boolean): void {
         schedulePresence()
       }
     })
+    // Republish only when the track or play state changes, not on every progress tick.
+    const unsubscribeNowPlaying = useNowPlayingStore.subscribe((state, prev) => {
+      const a = state.current
+      const b = prev.current
+      if (a?.track !== b?.track || a?.artist !== b?.artist || a?.playing !== b?.playing) {
+        schedulePresence()
+      }
+    })
     const unsubscribeFriends = useFriendsStore.subscribe((state, prev) => {
       if (state.connection === 'online' && prev.connection !== 'online') publish()
     })
@@ -79,6 +96,7 @@ export function useFriends(hydrated: boolean): void {
       unsubscribeTerminals()
       unsubscribeProjects()
       unsubscribeFriends()
+      unsubscribeNowPlaying()
       window.clearInterval(tokensTimer)
       if (presenceTimer !== null) window.clearTimeout(presenceTimer)
       if (statusTimer !== null) window.clearTimeout(statusTimer)

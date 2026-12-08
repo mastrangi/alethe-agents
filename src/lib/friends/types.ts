@@ -28,6 +28,12 @@ export type PresenceTokens = {
   byAgent: Array<{ agent: string; total: number }>
 }
 
+/** The track playing right now; absent while paused or when the person does not share it. */
+export type PresenceListening = {
+  track: string
+  artist: string
+}
+
 /** What one person publishes to their friends. Only the fields they chose to share are present. */
 export type Presence = {
   status?: string
@@ -36,6 +42,7 @@ export type Presence = {
   statusUntil?: number
   projects?: PresenceProject[]
   tokens?: PresenceTokens
+  listening?: PresenceListening
 }
 
 export type Friend = FriendUser & {

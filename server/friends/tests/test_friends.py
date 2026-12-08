@@ -276,3 +276,13 @@ def test_file_too_large(env):
     response = client.post("/api/files?to=bia", content=b"12345", headers={"Authorization": f"Bearer {ana}"})
     assert response.status_code == 413
     assert os.listdir(main.store.files_dir) == []
+
+
+def test_listening_is_trimmed_and_validated(env):
+    main, _, _ = env
+    clean = main.clean_presence(
+        {"status": "online", "listening": {"track": "  " + "x" * 300, "artist": 5, "url": "evil"}}
+    )
+    assert clean["listening"] == {"track": "x" * 120, "artist": ""}
+    assert "listening" not in main.clean_presence({"listening": {"track": "  "}})
+    assert "listening" not in main.clean_presence({"listening": "Song"})

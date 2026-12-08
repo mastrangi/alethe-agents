@@ -159,6 +159,11 @@ Custom grids support `colSpan`, `rowSpan`, drag-and-drop swapping, and resizable
 - User-provided Spotify Client ID and Client Secret.
 - Local token persistence and automatic refresh.
 - Now Playing widgets on Home and the sidebar.
+- On macOS, the Spotify app running on the Mac is read through AppleScript first, with no sign-in;
+  macOS asks once for permission to control Spotify. Alethe never launches Spotify.
+- Previous, play/pause and next on the sidebar row (hover) while the track comes from the Mac app.
+- Friends can see the track playing (name and artist only), unless turned off in the sharing
+  settings.
 
 ## Agent Planning
 

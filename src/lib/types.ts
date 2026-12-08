@@ -265,6 +265,8 @@ export type FriendsSharing = {
   notifyMessages: boolean
   /** System notification when a friend comes online. */
   notifyOnline: boolean
+  /** The track playing in Spotify (name and artist only), while it plays. */
+  shareListening: boolean
 }
 
 export type ClaudeAccount = {
@@ -1163,6 +1165,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
     statusUntil: null,
     notifyMessages: true,
     notifyOnline: true,
+    shareListening: true,
   },
   shellPath: null,
   terminalFontFamily: DEFAULT_TERMINAL_FONT_FAMILY,

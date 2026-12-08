@@ -73,13 +73,27 @@ export const ptBR: Record<MessageKey, string> = {
   'friends.youTitle': 'Você',
   'friends.tokensSince':
     'Todo o seu histórico neste computador: Claude Code (todas as contas) e Codex, sem contar leitura de cache.',
+  'friends.book.littlePrince': 'O Pequeno Príncipe',
+  'friends.book.aliceWonderland': 'Alice no País das Maravilhas',
+  'friends.book.greatGatsby': 'O Grande Gatsby',
+  'friends.book.philosophersStone': 'Harry Potter e a Pedra Filosofal',
+  'friends.book.nineteenEightyFour': '1984',
+  'friends.book.hobbit': 'O Hobbit',
+  'friends.book.mobyDick': 'Moby Dick',
+  'friends.book.gameOfThronesBook': 'A Guerra dos Tronos (livro 1)',
+  'friends.book.donQuixote': 'Dom Quixote',
+  'friends.book.lordOfTheRings': 'a trilogia O Senhor dos Anéis',
+  'friends.book.lesMiserables': 'Os Miseráveis',
+  'friends.book.warAndPeace': 'Guerra e Paz',
+  'friends.book.bible': 'a Bíblia inteira',
+  'friends.book.shakespeare': 'a obra completa de Shakespeare',
+  'friends.book.harryPotterSeries': 'a saga Harry Potter inteira',
+  'friends.book.searchOfLostTime': 'Em Busca do Tempo Perdido',
+  'friends.book.songOfIceAndFire': 'As Crônicas de Gelo e Fogo inteiras',
+  'friends.book.wikipedia': 'a Wikipédia em inglês',
+  'friends.bookMore': 'Outras comparações',
   'friends.bookTimes': '≈ {times}× {book}',
   'friends.bookFraction': '≈ {pct}% de {book}',
-  'friends.book.littlePrince': 'O Pequeno Príncipe',
-  'friends.book.philosophersStone': 'Harry Potter e a Pedra Filosofal',
-  'friends.book.lordOfTheRings': 'a trilogia O Senhor dos Anéis',
-  'friends.book.harryPotterSeries': 'a saga Harry Potter inteira',
-  'friends.book.wikipedia': 'a Wikipédia em inglês',
   'friends.shareAllProjects': 'Todos os projetos, inclusive os novos',
   'friends.noProjectsShared': '@{login} ainda não escolheu nenhum projeto pra mostrar.',
   'friends.noticeNoProjects': 'Seus amigos não veem nenhum dos seus projetos.',
@@ -121,6 +135,8 @@ export const ptBR: Record<MessageKey, string> = {
   'friends.shareOnline':
     'Mostrar que estou online (desligado: você aparece offline e não compartilha nada)',
   'friends.shareTokens': 'Compartilhar os tokens gastos dentro do Alethe',
+  'friends.listening': 'Ouvindo',
+  'friends.shareListening': 'Compartilhar a música tocando no Spotify (nome e artista)',
   'friends.shareProjects': 'Projetos que os amigos podem ver',
   'friends.signInGithub': 'Entrar com GitHub',
   'friends.signOut': 'Sair',
@@ -1648,10 +1664,20 @@ export const ptBR: Record<MessageKey, string> = {
   'whatsNew.close': 'Entendi',
   'whatsNew.update': 'Ver atualização',
   'whatsNew.releaseHeading': 'v{version} — {date}',
-  'whatsNew.v177.note1': 'Amigos: entre com o GitHub em Amigos na barra lateral, veja quem está online, escreva uma frase de status e converse com fotos, áudios, vídeos e arquivos.',
-  'whatsNew.v177.note2': 'Seus tokens de todo o histórico do Claude Code e do Codex, comparados com livros (≈ N× a saga Harry Potter), e um ranking da semana com seus amigos.',
-  'whatsNew.v177.note3': 'Várias contas do Claude Code, cada uma com o próprio card de uso e as próprias linhas no balão da pílula do Claude.',
-  'whatsNew.v177.note4': 'As atualizações agora vêm deste fork: quando sai uma versão nova, a barra lateral avisa e instala com um clique.',
+  'whatsNew.v178.note1':
+    'Spotify no Mac sem login: a barra lateral mostra o que o app do Spotify está tocando, com anterior, tocar/pausar e próxima ao passar o mouse.',
+  'whatsNew.v178.note2':
+    'Amigos mostra a música que cada amigo está ouvindo (só nome e artista); dá para desligar nas configurações de compartilhamento.',
+  'whatsNew.v178.note3':
+    'Seus tokens são comparados com 18 livros e textos famosos, três por vez, com um botão para ver outros.',
+  'whatsNew.v177.note1':
+    'Amigos: entre com o GitHub em Amigos na barra lateral, veja quem está online, escreva uma frase de status e converse com fotos, áudios, vídeos e arquivos.',
+  'whatsNew.v177.note2':
+    'Seus tokens de todo o histórico do Claude Code e do Codex, comparados com livros (≈ N× a saga Harry Potter), e um ranking da semana com seus amigos.',
+  'whatsNew.v177.note3':
+    'Várias contas do Claude Code, cada uma com o próprio card de uso e as próprias linhas no balão da pílula do Claude.',
+  'whatsNew.v177.note4':
+    'As atualizações agora vêm deste fork: quando sai uma versão nova, a barra lateral avisa e instala com um clique.',
   'whatsNew.v176.note1':
     'Barra de título no Windows e no Linux: minimizar, maximizar e fechar não são mais cortados com a janela estreita ou a barra lateral direita fechada; os indicadores que não cabem somem inteiros, em vez de aparecer pela metade.',
   'whatsNew.v175.note1':
@@ -2000,6 +2026,10 @@ export const ptBR: Record<MessageKey, string> = {
   'widget.lastTrack': 'Última faixa',
   'widget.last': 'última',
   'widget.paused': 'pausado',
+  'widget.previous': 'Música anterior',
+  'widget.next': 'Próxima música',
+  'widget.pause': 'Pausar',
+  'widget.play': 'Tocar',
   'crud.newProjectTitle': 'Novo projeto',
   'crud.cancel': 'Cancelar',
   'crud.create': 'Criar',

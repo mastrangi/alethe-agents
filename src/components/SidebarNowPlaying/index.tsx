@@ -1,3 +1,5 @@
+import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+
 import { useNowPlaying } from '../../hooks/useNowPlaying'
 import { useT } from '../../lib/i18n'
 import styles from './SidebarNowPlaying.module.css'
@@ -5,13 +7,14 @@ import styles from './SidebarNowPlaying.module.css'
 /** Compact Now Playing row displayed above the sidebar profile footer. */
 export function SidebarNowPlaying() {
   const t = useT()
-  const { current } = useNowPlaying(true)
+  const { current, source, control } = useNowPlaying(true)
+  const controllable = source === 'local'
 
   if (!current) return null
 
   return (
     <div
-      className={styles.row}
+      className={`${styles.row} ${controllable ? styles.controllable : ''}`}
       title={`${current.track} — ${current.artist}${current.playing ? '' : ` (${t('widget.paused')})`}`}
     >
       <div className={styles.cover}>
@@ -30,7 +33,38 @@ export function SidebarNowPlaying() {
         <div className={styles.track}>{current.track}</div>
         <div className={styles.artist}>{current.artist}</div>
       </div>
-      {current.playing ? <Equalizer /> : <Paused />}
+      <span className={styles.status}>{current.playing ? <Equalizer /> : <Paused />}</span>
+      {controllable ? (
+        <span className={styles.controls}>
+          <button
+            type="button"
+            className={styles.control}
+            onClick={() => void control('previous')}
+            title={t('widget.previous')}
+            aria-label={t('widget.previous')}
+          >
+            <SkipBack size={12} />
+          </button>
+          <button
+            type="button"
+            className={styles.control}
+            onClick={() => void control('playpause')}
+            title={current.playing ? t('widget.pause') : t('widget.play')}
+            aria-label={current.playing ? t('widget.pause') : t('widget.play')}
+          >
+            {current.playing ? <Pause size={12} /> : <Play size={12} />}
+          </button>
+          <button
+            type="button"
+            className={styles.control}
+            onClick={() => void control('next')}
+            title={t('widget.next')}
+            aria-label={t('widget.next')}
+          >
+            <SkipForward size={12} />
+          </button>
+        </span>
+      ) : null}
     </div>
   )
 }

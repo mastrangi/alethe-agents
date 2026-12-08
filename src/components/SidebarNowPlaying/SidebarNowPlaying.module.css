@@ -55,7 +55,7 @@
   text-overflow: ellipsis;
 }
 
-/* Equalizer — 3 barras finas animadas */
+/* Equalizer: three thin animated bars */
 .eq {
   display: inline-flex;
   align-items: flex-end;
@@ -87,4 +87,46 @@
   color: var(--fg-faint);
   letter-spacing: -1px;
   flex-shrink: 0;
+}
+
+.status {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+/* Playback controls replace the status on hover, only for the Spotify app on this Mac. */
+.controls {
+  display: none;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.controllable:hover .controls,
+.controllable:focus-within .controls {
+  display: inline-flex;
+}
+.controllable:hover .status,
+.controllable:focus-within .status {
+  display: none;
+}
+
+.control {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.control:hover {
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+.control:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
 }

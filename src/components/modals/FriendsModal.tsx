@@ -6,9 +6,11 @@ import {
   FileText,
   LogOut,
   Mic,
+  Music,
   Paperclip,
   Send,
   Settings2,
+  Shuffle,
   Square,
   Trophy,
   UserMinus,
@@ -59,27 +61,65 @@ function usd(value: number): string {
   }).format(value)
 }
 
-/** "≈ 2.3× the whole Harry Potter series", or nothing below a single token. */
+/** How many comparisons show at once. */
+const BOOKS_SHOWN = 3
+
+/**
+ * "≈ 50× the whole Harry Potter series · ≈ 4× Wikipedia..." — three comparisons spread over every
+ * book that fits, and a button that turns to other ones.
+ */
 function BookLine({ tokens }: { tokens: number }) {
   const t = useT()
-  const comparison = compareToBooks(tokens)
-  if (!comparison) return null
-  const times = new Intl.NumberFormat(intlLocale(getLocale()), {
-    maximumFractionDigits: comparison.times < 10 ? 1 : 0,
-  }).format(comparison.times)
-  const book = t(`friends.book.${comparison.book}` as Parameters<TFunction>[0])
+  const [turn, setTurn] = useState(0)
+  const all = compareToBooks(tokens)
+  if (all.length === 0) return null
+  const format = new Intl.NumberFormat(intlLocale(getLocale()), { maximumFractionDigits: 1 })
+  const count = Math.min(BOOKS_SHOWN, all.length)
+  // Spread over the list (a big book, a middle one, a small one), shifted by one on each turn.
+  const picks = [
+    ...new Set(
+      Array.from(
+        { length: count },
+        (_, i) => (Math.floor((i * all.length) / count) + turn) % all.length,
+      ),
+    ),
+  ].map((index) => all[index])
   return (
-    <p className={styles.bookLine}>
+    <div className={styles.bookLine}>
       <BookOpen size={13} />
-      <span>
-        {comparison.times < 1
-          ? t('friends.bookFraction', {
-              pct: Math.max(1, Math.round(comparison.times * 100)),
-              book,
-            })
-          : t('friends.bookTimes', { times, book })}
-      </span>
-    </p>
+      <ul>
+        {picks.map((comparison) => {
+          const book = t(`friends.book.${comparison.book}` as Parameters<TFunction>[0])
+          return (
+            <li key={comparison.book}>
+              {comparison.times < 1
+                ? t('friends.bookFraction', {
+                    pct: Math.max(1, Math.round(comparison.times * 100)),
+                    book,
+                  })
+                : t('friends.bookTimes', {
+                    times:
+                      comparison.times < 10
+                        ? format.format(comparison.times)
+                        : Math.round(comparison.times),
+                    book,
+                  })}
+            </li>
+          )
+        })}
+      </ul>
+      {all.length > count ? (
+        <button
+          type="button"
+          className={controls.iconBtnSm}
+          onClick={() => setTurn((value) => value + 1)}
+          title={t('friends.bookMore')}
+          aria-label={t('friends.bookMore')}
+        >
+          <Shuffle size={13} />
+        </button>
+      ) : null}
+    </div>
   )
 }
 
@@ -111,6 +151,13 @@ function activeStatus(presence: Presence | null | undefined, now = Date.now()): 
   if (!presence?.statusText) return null
   if (presence.statusUntil && presence.statusUntil <= now) return null
   return presence.statusText
+}
+
+/** "Track · Artist" while a friend is online and playing something they chose to share. */
+function listeningLine(friend: Friend): string | null {
+  const listening = friend.online ? friend.presence?.listening : undefined
+  if (!listening?.track) return null
+  return listening.artist ? `${listening.track} · ${listening.artist}` : listening.track
 }
 
 function time(at: number): string {
@@ -432,6 +479,7 @@ function SignedIn() {
               view.kind === 'friend' && view.login.toLowerCase() === friend.login.toLowerCase()
             const count = unread[friend.login.toLowerCase()] ?? 0
             const status = friend.online ? activeStatus(friend.presence) : null
+            const listening = status ? null : listeningLine(friend)
             return (
               <button
                 key={friend.login}
@@ -448,7 +496,14 @@ function SignedIn() {
                 </span>
                 <span className={styles.friendText}>
                   <strong>{friend.name || friend.login}</strong>
-                  <span>{status ?? lastSeen(t, friend)}</span>
+                  {listening ? (
+                    <span className={styles.listening} title={t('friends.listening')}>
+                      <Music size={10} aria-hidden="true" />
+                      {listening}
+                    </span>
+                  ) : (
+                    <span>{status ?? lastSeen(t, friend)}</span>
+                  )}
                 </span>
                 {count > 0 ? <span className={styles.badge}>{count}</span> : null}
               </button>
@@ -565,6 +620,13 @@ function FriendDetail({ friend, onRemove }: { friend: Friend; onRemove: () => vo
       </header>
 
       {status ? <p className={styles.statusLine}>{status}</p> : null}
+      {listeningLine(friend) ? (
+        <p className={styles.listeningLine}>
+          <Music size={12} aria-hidden="true" />
+          <span>{t('friends.listening')}</span>
+          <strong>{listeningLine(friend)}</strong>
+        </p>
+      ) : null}
       {!friend.online && friend.lastPresence ? (
         <p className={styles.muted}>
           {t('friends.lastState', { when: relative(friend.lastPresence.at) })}
@@ -1060,6 +1122,15 @@ function SharingSettings() {
           onChange={(event) => update({ shareTokens: event.target.checked })}
         />
         <span>{t('friends.shareTokens')}</span>
+      </label>
+      <label className={styles.toggle}>
+        <input
+          type="checkbox"
+          checked={sharing.shareListening}
+          disabled={!sharing.shareOnline}
+          onChange={(event) => update({ shareListening: event.target.checked })}
+        />
+        <span>{t('friends.shareListening')}</span>
       </label>
 
       <h4 className={styles.groupTitle}>{t('friends.notifyTitle')}</h4>

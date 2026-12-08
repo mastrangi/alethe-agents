@@ -10,6 +10,23 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+## [1.7.8] — 2026-12-08
+
+### Added
+
+- **Spotify on the Mac without signing in.** Now Playing reads the Spotify app running on the Mac,
+  with no Client ID or Spotify developer app; macOS asks once whether Alethe may control Spotify.
+  Hovering the sidebar track shows previous, play/pause and next. The Spotify Web API sign-in still
+  covers other systems and music playing on another device.
+- **What your friends are listening to.** Friends shows the song a friend is playing in Spotify
+  (name and artist only, never while paused). Turn it off in Friends → sharing settings.
+
+### Changed
+
+- **More comparisons for your tokens.** Friends now compares tokens with 18 famous books and
+  texts (the Bible, War and Peace, The Lord of the Rings, Shakespeare, A Song of Ice and Fire,
+  1984, Don Quixote...), three at a time, with a button that turns to other ones.
+
 ## [1.7.7] — 2026-12-07
 
 ### Added

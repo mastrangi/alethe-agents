@@ -465,6 +465,15 @@ def clean_presence(raw: Any) -> dict[str, Any] | None:
                 if isinstance(x, dict)
             ],
         }
+    listening = raw.get("listening")
+    if isinstance(listening, dict) and isinstance(listening.get("track"), str):
+        track = listening["track"].strip()[:120]
+        artist = listening.get("artist")
+        if track:
+            out["listening"] = {
+                "track": track,
+                "artist": artist.strip()[:120] if isinstance(artist, str) else "",
+            }
     status = raw.get("status")
     if isinstance(status, str):
         out["status"] = status[:16]

@@ -482,3 +482,15 @@ export function spotifyStatus(): Promise<boolean> {
 export function spotifyGetCurrent(credentials: SpotifyCredentials): Promise<NowPlaying | null> {
   return invoke<NowPlaying | null>('spotify_get_current', credentials)
 }
+
+/** The Spotify desktop app on this Mac (AppleScript, no sign-in). Always null elsewhere. */
+export function spotifyLocalCurrent(): Promise<NowPlaying | null> {
+  return invoke<NowPlaying | null>('spotify_local_current')
+}
+
+export type SpotifyLocalAction = 'playpause' | 'next' | 'previous'
+
+/** Sends a playback command to the Spotify desktop app on this Mac; no-op when it is closed. */
+export function spotifyLocalControl(action: SpotifyLocalAction): Promise<void> {
+  return invoke('spotify_local_control', { action })
+}
