@@ -23,6 +23,7 @@ import { isMacOS } from '../../lib/platform'
 import { spotifyErrorText } from '../../lib/spotify/errors'
 import { jamPosition } from '../../lib/spotify/jam'
 import { currentForJam, jamTrackFromSpotify } from '../../lib/spotify/jamControls'
+import { playOnThisMac } from '../../lib/spotify/playOnMac'
 import {
   openInBrowser,
   type SpotifyCredentials,
@@ -65,7 +66,7 @@ function duration(ms: number): string {
 export function SpotifyPanel() {
   const t = useT()
   const nowPlaying = useNowPlaying(true, PANEL_POLL_MS)
-  const { connected, current, source, control, credentials } = nowPlaying
+  const { connected, current, source, control, credentials, refresh } = nowPlaying
   const inJam = useFriendsStore((s) => s.jam !== null)
   // Without a Spotify account connected, songs are searched through the friends server.
   const friendsToken = useFriendsStore((s) => s.session?.token ?? null)
@@ -88,13 +89,18 @@ export function SpotifyPanel() {
         return
       }
       try {
-        if (mac) await control('playUri', { uri: target.uri, context: target.context })
-        else await spotifyPlay(credentials, target)
+        if (mac) {
+          await playOnThisMac({ uri: target.uri, context: target.context })
+          // Spotify needs a moment before it reports the new song.
+          window.setTimeout(() => void refresh(), 600)
+        } else {
+          await spotifyPlay(credentials, { uri: target.uri, context: target.context })
+        }
       } catch (error) {
         setLibraryError(spotifyErrorText(t, error))
       }
     },
-    [control, credentials, mac, t],
+    [control, credentials, mac, refresh, t],
   )
 
   const queue = useCallback(

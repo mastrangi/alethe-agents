@@ -183,12 +183,71 @@ pub async fn spotify_local_control(
         let script = format!(
             "if application \"Spotify\" is running then\n  tell application \"Spotify\"\n    {verb}\n  end tell\nend if"
         );
-        run_script(&script).await.map(|_| ())
+        // Only switching songs (`play track`) makes macOS bring Spotify forward.
+        let switches_song = matches!(action.as_str(), "playUri" | "playAt");
+        let before = switches_song.then(focus::snapshot);
+        let result = run_script(&script).await.map(|_| ());
+        if let Some(before) = before {
+            focus::keep_in_background(&before).await;
+        }
+        result
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = verb;
         Err(UNSUPPORTED.to_string())
+    }
+}
+
+/// `play track` activates Spotify: its window comes forward, even when it was minimized or
+/// hidden, on this Mac and on every Mac in a jam. When Spotify was not the app in front, it is
+/// hidden again whenever it turns active in the next moments; macOS then gives the focus back to
+/// the app that had it. AppKit only: no permission involved.
+#[cfg(target_os = "macos")]
+mod focus {
+    use objc2::rc::Retained;
+    use objc2_app_kit::{NSRunningApplication, NSWorkspace};
+    use objc2_foundation::NSString;
+    use std::time::Duration;
+
+    const SPOTIFY: &str = "com.spotify.client";
+    const CHECK_EVERY_MS: u64 = 120;
+    /// Spotify may activate again once the song loads, so keep watching a little while.
+    const WATCH_MS: u64 = 2_000;
+
+    pub struct Before {
+        spotify_in_front: bool,
+    }
+
+    fn spotify_apps() -> Vec<Retained<NSRunningApplication>> {
+        NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(SPOTIFY))
+            .iter()
+            .collect()
+    }
+
+    pub fn snapshot() -> Before {
+        let front = NSWorkspace::sharedWorkspace().frontmostApplication();
+        Before {
+            spotify_in_front: front
+                .and_then(|app| app.bundleIdentifier())
+                .is_some_and(|id| id.to_string() == SPOTIFY),
+        }
+    }
+
+    pub async fn keep_in_background(before: &Before) {
+        if before.spotify_in_front {
+            return;
+        }
+        let mut waited = 0;
+        while waited < WATCH_MS {
+            tokio::time::sleep(Duration::from_millis(CHECK_EVERY_MS)).await;
+            waited += CHECK_EVERY_MS;
+            for app in spotify_apps() {
+                if app.isActive() {
+                    app.hide();
+                }
+            }
+        }
     }
 }
 

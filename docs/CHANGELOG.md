@@ -10,6 +10,14 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+### Fixed
+
+- **Spotify no longer jumps to the front when a song is picked.** Choosing a song in the panel or
+  a song change in a jam made the Spotify window come forward, even minimized, on every Mac in the
+  jam. Songs now start through the Spotify Web API on this Mac's Spotify app (Premium, with
+  Spotify connected), which leaves the window where it was. Without it, Alethe still uses the
+  Spotify app and hides it again right away.
+
 ## [1.7.11] — 2026-12-10
 
 ### Changed

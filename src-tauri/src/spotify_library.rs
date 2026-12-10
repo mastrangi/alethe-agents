@@ -370,8 +370,10 @@ pub async fn spotify_queue_add(
     Ok(())
 }
 
-/// Plays a track (optionally inside a playlist or album) or a whole playlist/album on the active
-/// device (Premium). On the Mac the panel uses the Spotify app instead, which needs no Premium.
+/// Plays a track (optionally inside a playlist or album) or a whole playlist/album (Premium).
+/// With `this_mac`, on the Spotify app of this computer: through the Web API it starts without
+/// bringing Spotify's window forward, which the AppleScript `play track` always does.
+/// `position_ms` starts the track there (listening together).
 #[tauri::command]
 pub async fn spotify_play(
     app: AppHandle,
@@ -379,6 +381,8 @@ pub async fn spotify_play(
     client_secret: Option<String>,
     uri: Option<String>,
     context: Option<String>,
+    position_ms: Option<u64>,
+    this_mac: Option<bool>,
 ) -> Result<(), String> {
     let uri = uri.filter(|u| !u.is_empty());
     let context = context.filter(|c| !c.is_empty());
@@ -392,7 +396,7 @@ pub async fn spotify_play(
             return Err("invalid context".to_string());
         }
     }
-    let body = match (uri, context) {
+    let mut body = match (uri, context) {
         (Some(uri), Some(context)) => {
             serde_json::json!({ "context_uri": context, "offset": { "uri": uri } })
         }
@@ -400,22 +404,103 @@ pub async fn spotify_play(
         (Some(uri), None) => serde_json::json!({ "uris": [uri] }),
         (None, None) => return Err("nothing to play".to_string()),
     };
-    call(
-        &app,
-        client_id,
-        client_secret,
-        Method::PUT,
-        "/me/player/play",
-        Some(body),
-    )
-    .await?;
+    if let Some(position) = position_ms.filter(|p| *p < 86_400_000) {
+        body["position_ms"] = serde_json::json!(position);
+    }
+    let mut path = "/me/player/play".to_string();
+    if this_mac.unwrap_or(false) {
+        let devices = call(
+            &app,
+            client_id.clone(),
+            client_secret.clone(),
+            Method::GET,
+            "/me/player/devices",
+            None,
+        )
+        .await?
+        .unwrap_or(Value::Null);
+        let id = this_computer_device(&devices, computer_name().as_deref())
+            .ok_or_else(|| "spotify_no_device".to_string())?;
+        path = format!("/me/player/play?device_id={}", urlencoding::encode(&id));
+    }
+    call(&app, client_id, client_secret, Method::PUT, &path, Some(body)).await?;
     Ok(())
+}
+
+/// This Mac's name as Spotify shows its desktop app ("MacBook Air de Matheus").
+fn computer_name() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = std::process::Command::new("/usr/sbin/scutil")
+            .args(["--get", "ComputerName"])
+            .output()
+            .ok()?;
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && !name.is_empty()).then_some(name)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// The Spotify desktop app of this computer among the account's devices: the one named like this
+/// computer, else the active computer, else the only computer. None when the app is not open.
+fn this_computer_device(devices: &Value, name: Option<&str>) -> Option<String> {
+    let computers: Vec<&Value> = devices
+        .get("devices")
+        .and_then(Value::as_array)?
+        .iter()
+        .filter(|d| {
+            d.get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.eq_ignore_ascii_case("computer"))
+                && !d.get("is_restricted").and_then(Value::as_bool).unwrap_or(false)
+        })
+        .collect();
+    let id = |d: &&Value| d.get("id").and_then(Value::as_str).map(String::from);
+    if let Some(name) = name {
+        if let Some(found) = computers
+            .iter()
+            .find(|d| d.get("name").and_then(Value::as_str) == Some(name))
+        {
+            return id(found);
+        }
+    }
+    if let Some(active) = computers
+        .iter()
+        .find(|d| d.get("is_active").and_then(Value::as_bool) == Some(true))
+    {
+        return id(active);
+    }
+    match computers.as_slice() {
+        [only] => id(only),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn finds_this_computer_among_the_devices() {
+        let devices = json!({ "devices": [
+            { "id": "phone", "type": "Smartphone", "name": "iPhone", "is_active": true },
+            { "id": "other", "type": "Computer", "name": "Work PC", "is_active": false },
+            { "id": "mine", "type": "Computer", "name": "MacBook Air de Ana", "is_active": false },
+        ]});
+        assert_eq!(this_computer_device(&devices, Some("MacBook Air de Ana")).as_deref(), Some("mine"));
+        // Name unknown: two computers and none active is ambiguous.
+        assert_eq!(this_computer_device(&devices, None), None);
+        let one = json!({ "devices": [
+            { "id": "phone", "type": "Smartphone", "name": "iPhone", "is_active": true },
+            { "id": "mac", "type": "Computer", "name": "Mac", "is_active": false },
+        ]});
+        assert_eq!(this_computer_device(&one, Some("Other name")).as_deref(), Some("mac"));
+        assert_eq!(this_computer_device(&json!({ "devices": [] }), None), None);
+    }
 
     #[test]
     fn uris_are_strict() {

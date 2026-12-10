@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 
 import { isMacOS } from '../lib/platform'
 import { jamStep } from '../lib/spotify/jam'
+import { playOnThisMac } from '../lib/spotify/playOnMac'
 import { spotifyLocalControl, spotifyLocalCurrent } from '../lib/tauri'
 import { useFriendsStore } from '../stores/friendsStore'
 import { extrapolatedProgress, useNowPlayingStore } from '../stores/nowPlayingStore'
@@ -50,7 +51,7 @@ export function useJam(): void {
         if (step.kind === 'none') return
         lastAction = Date.now()
         if (step.kind === 'play') {
-          await spotifyLocalControl('playAt', { uri: step.uri, value: step.seconds })
+          await playOnThisMac({ uri: step.uri, positionMs: step.seconds * 1000 })
         } else if (step.kind === 'seek') {
           await spotifyLocalControl('seek', { value: step.seconds })
         } else if (step.kind === 'resume') {

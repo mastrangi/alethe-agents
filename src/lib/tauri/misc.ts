@@ -582,10 +582,19 @@ export function spotifyQueueAdd(credentials: SpotifyCredentials, uri: string): P
   return invoke('spotify_queue_add', { ...credentials, uri })
 }
 
-/** Web API playback on the active device (Premium); the Mac uses `spotifyLocalControl` instead. */
+/**
+ * Web API playback (Premium): on the active device, or with `thisMac` on this computer's Spotify
+ * app, which then starts without coming to the front. `positionMs` starts the track there.
+ */
 export function spotifyPlay(
   credentials: SpotifyCredentials,
-  target: { uri?: string; context?: string },
+  target: { uri?: string; context?: string; positionMs?: number; thisMac?: boolean },
 ): Promise<void> {
-  return invoke('spotify_play', { ...credentials, ...target })
+  return invoke('spotify_play', {
+    ...credentials,
+    uri: target.uri,
+    context: target.context,
+    positionMs: target.positionMs,
+    thisMac: target.thisMac,
+  })
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getLocale, translate } from '../lib/i18n'
 import { isMacOS } from '../lib/platform'
 import { controlJam } from '../lib/spotify/jamControls'
+import { retrySpotifyWebPlayback } from '../lib/spotify/playOnMac'
 import { readScopedStorage, writeScopedStorage } from '../lib/storageNamespace'
 import {
   type NowPlaying,
@@ -187,6 +188,7 @@ export function useNowPlaying(enabled: boolean, pollMs: number = POLL_MS): NowPl
     setError(null)
     try {
       await spotifyLogin(credentials)
+      retrySpotifyWebPlayback()
       setPreferences({ spotifyClientSecret: '' })
       setConnected(true)
       await fetchCurrent()

@@ -36,6 +36,10 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `pending` · `contract` · fix(spotify): pick songs without bringing Spotify to the front
+  - Files: `src-tauri/src/spotify_library.rs`, `src-tauri/src/spotify_local.rs`, `src/lib/spotify/playOnMac.ts`, `src/hooks/useJam.ts`, `src/components/SpotifyPanel/index.tsx`
+  - Contract: `spotify_play` gains `positionMs` and `thisMac` (plays on the account's Computer device named like `scutil --get ComputerName`, else the active computer, else the only one; `spotify_no_device` otherwise). The app tries it first for every song switch on the Mac and falls back to `spotify_local_control` `playUri`/`playAt`, after which the backend hides Spotify (NSRunningApplication `hide`) if it was not the front app.
+
 - `pending` · `contract` · feat(spotify): sign in with Alethe's Spotify app (PKCE) and search through the friends server
   - Files: `src-tauri/src/spotify.rs`, `src/components/SpotifyPanel/`, `src/lib/friends/api.ts`, `server/friends/main.py`
   - Contract: `spotify_login` / `spotify_get_current` accept no Client ID (Alethe's app `20801f1cf13d4de0b63285610ae9e523`) or a Client ID without a secret, both with PKCE (`code_challenge_method=S256`, `code_verifier` on exchange, no Basic auth on refresh). `GET /api/spotify/search?q=&offset=` with the friends bearer token returns `{ tracks: SpotifyTrack[], playlists: [] }` (10 a page); 401 signed out, 429 rate limited, 503 not set up.
