@@ -2,13 +2,13 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { Mock } from 'vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { plannerLabelFor } from '../../lib/claudeMcpConfigs'
 import {
   beginCodexInitialPrompt,
   finishCodexInitialPrompt,
   markCodexInitialPromptPasted,
   pendingCodexInitialPrompt,
 } from '../../lib/agentPromptDelivery'
+import { plannerLabelFor } from '../../lib/claudeMcpConfigs'
 import { plannerLabelFor } from '../../lib/claudeMcpConfigs'
 import {
   resetCodexSessionTrackingForTests,

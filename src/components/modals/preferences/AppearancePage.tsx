@@ -9,6 +9,7 @@ import { UI_ZOOM_LIMITS, useProjectsStore } from '../../../stores/projectsStore'
 import { Dropdown } from '../../ui/Dropdown'
 import controls from '../controls.module.css'
 import styles from '../PreferencesModal.module.css'
+import { CustomAppearanceSection } from './CustomAppearanceSection'
 import { SettingsSection } from './primitives'
 
 export function AppearancePage() {
@@ -79,6 +80,8 @@ export function AppearancePage() {
           })}
         </div>
       </SettingsSection>
+
+      <CustomAppearanceSection />
 
       <SettingsSection id="motion" title={t('prefs.motion')} description={t('prefs.motionDesc')}>
         <div className={styles.visualStyleGrid}>

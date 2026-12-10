@@ -27,6 +27,7 @@ mod crash_watch;
 mod cursor_sessions;
 mod custom_agent_icons;
 mod diagnostics;
+mod appearance;
 mod discord_presence;
 mod economy_agents;
 mod event_bus;
@@ -615,6 +616,10 @@ pub fn run() {
             agent_cost::get_session_cost,
             token_history::get_token_history,
             friends_files::save_friend_file,
+            appearance::appearance_import_wallpaper,
+            appearance::appearance_clear_wallpaper,
+            appearance::appearance_read_wallpaper,
+            appearance::appearance_mac_wallpaper,
             agent_cost::get_transcript_cost,
             agent_cost::get_model_pricing,
             agent_cost::get_opencode_usage_summary,

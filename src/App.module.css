@@ -9,6 +9,11 @@
   background: var(--bg);
 }
 
+:global([data-wallpaper='on']) .appShell {
+  position: relative;
+  z-index: 1;
+}
+
 .shellBody {
   flex: 1 1 0;
   width: 100%;

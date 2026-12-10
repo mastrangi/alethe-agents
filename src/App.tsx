@@ -50,6 +50,7 @@ import { RightSidebar } from './components/RightSidebar'
 import { TitleBar } from './components/TitleBar'
 import { TokenHud } from './components/TokenHud'
 import { AsciiEffect } from './components/ui/ascii-effect'
+import { WallpaperLayer } from './components/WallpaperLayer'
 import { WorkspaceView } from './components/WorkspaceView'
 import { useAgentBrowserOffers } from './hooks/useAgentBrowserOffers'
 import { useAgentHookBridge } from './hooks/useAgentHookBridge'
@@ -73,6 +74,7 @@ import { useUpdateCheck } from './hooks/useUpdateCheck'
 import { useWorkersOnScreen } from './hooks/useWorkersOnScreen'
 import { startActivityTracker } from './lib/activityTracker'
 import { resumeAgentCanvasMirror } from './lib/agentCanvasMirror'
+import { applyCustomAppearance } from './lib/appearance/custom'
 import { APP_SHELL_ID } from './lib/appShell'
 import { rememberBootAppearance } from './lib/bootAppearance'
 import { AGENT_SANDBOX_ENABLED } from './lib/featureFlags'
@@ -88,6 +90,7 @@ import {
 } from './lib/tauri'
 import { loadThemeIconBytes } from './lib/themeIcons'
 import { useAppliedTheme } from './lib/themes'
+import { DEFAULT_CUSTOM_APPEARANCE } from './lib/types'
 import { useSidebarViews } from './lib/viewPlacement'
 import { useProjectsStore } from './stores/projectsStore'
 import { useUiStore } from './stores/uiStore'
@@ -168,6 +171,7 @@ export default function App() {
   const appIconTheme = useProjectsStore((s) => s.preferences.appIconTheme)
   const uiZoom = useProjectsStore((s) => s.preferences.uiZoom)
   const windowOpacity = useProjectsStore((s) => s.preferences.windowOpacity)
+  const customAppearance = useProjectsStore((s) => s.preferences.customAppearance)
   const language = useProjectsStore((s) => s.preferences.language)
   const spawnConcurrency = useProjectsStore((s) => s.preferences.spawnConcurrency)
   const activeView = useUiStore((s) => s.activeView)
@@ -257,6 +261,12 @@ export default function App() {
     document.documentElement.dataset.visualStyle = visualStyle
     rememberBootAppearance({ theme: appliedTheme, visualStyle })
   }, [appliedTheme, hydrated, visualStyle])
+
+  useEffect(() => {
+    // After the theme effect above, so the theme's own values are read first.
+    if (!hydrated) return
+    applyCustomAppearance(document.documentElement, customAppearance ?? DEFAULT_CUSTOM_APPEARANCE)
+  }, [appliedTheme, customAppearance, hydrated, visualStyle])
 
   useEffect(() => {
     if (!hydrated) return
@@ -497,6 +507,7 @@ export default function App() {
 
   return (
     <>
+      <WallpaperLayer />
       <div className={styles.appShell} id={APP_SHELL_ID} tabIndex={-1}>
         <TitleBar />
         <PanelGroup

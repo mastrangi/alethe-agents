@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { cliPathMatchesAgent } from '../../lib/agentCliPath'
+import { agentLabel, resolveAgentCliCommand } from '../../lib/agentProviders'
 import { normalizeBrowserUrl } from '../../lib/browserUrl'
 import { noteCodexPaneInput } from '../../lib/codexSessionTracking'
 import { pickFile } from '../../lib/dialog'
@@ -28,8 +29,12 @@ import {
   writeClipboardText,
   writePty,
 } from '../../lib/tauri'
-import { agentLabel, resolveAgentCliCommand } from '../../lib/agentProviders'
-import type { AgentRuntimeProfile, AgentType, Theme } from '../../lib/types'
+import {
+  type AgentRuntimeProfile,
+  type AgentType,
+  DEFAULT_CUSTOM_APPEARANCE,
+  type Theme,
+} from '../../lib/types'
 import { wslTargetFor } from '../../lib/wsl'
 import { useProjectsStore } from '../../stores/projectsStore'
 import { useUiStore } from '../../stores/uiStore'
@@ -127,6 +132,9 @@ export function XTermView({
     command && command !== 'shell' ? (s.cliPaths[command] ?? null) : null,
   )
   const setCliPath = useProjectsStore((s) => s.setCliPath)
+  const terminalOpacity = useProjectsStore(
+    (s) => (s.preferences.customAppearance ?? DEFAULT_CUSTOM_APPEARANCE).terminalOpacity,
+  )
   const wslEnabled = useProjectsStore((s) => s.preferences.enabledFeatures.wsl)
   const wslTarget = wslTargetFor(cwd, wslEnabled)
 
@@ -418,11 +426,11 @@ export function XTermView({
   useEffect(() => {
     const terminal = terminalRef.current
     if (!terminal) return
-    terminal.options.theme = getXtermTheme(terminalTheme)
+    terminal.options.theme = getXtermTheme(terminalTheme, terminalOpacity)
     terminal.options.minimumContrastRatio = getMinimumContrastRatio(terminalTheme) ?? 1
     // Swapping the palette alone leaves already-painted rows on the previous colours.
     terminal.refresh(0, terminal.rows - 1)
-  }, [terminalTheme])
+  }, [terminalOpacity, terminalTheme])
 
   const configurePath = useCallback(
     async (agent: AgentType) => {

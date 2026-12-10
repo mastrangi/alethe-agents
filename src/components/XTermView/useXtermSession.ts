@@ -100,6 +100,7 @@ import {
 import {
   type AgentRuntimeProfile,
   type AgentType,
+  DEFAULT_CUSTOM_APPEARANCE,
   isShellAgentType,
   type Theme,
 } from '../../lib/types'
@@ -113,7 +114,6 @@ import {
   loadTerminalFonts,
   remeasuredFontFamily,
   resolveTerminalFontFamily,
-  TERMINAL_FONT_SIZE,
   terminalFontsReady,
 } from './terminalFont'
 import {
@@ -438,8 +438,12 @@ export function useXtermSession(params: {
 
       ...(isWindows() ? { windowsPty: { backend: 'conpty' as const, buildNumber: 22000 } } : {}),
       fontFamily: resolveTerminalFontFamily(preferences.terminalFontFamily),
-      fontSize: TERMINAL_FONT_SIZE,
-      theme: getXtermTheme(terminalTheme),
+      fontSize: (preferences.customAppearance ?? DEFAULT_CUSTOM_APPEARANCE).terminalFontSize,
+      allowTransparency: true,
+      theme: getXtermTheme(
+        terminalTheme,
+        (preferences.customAppearance ?? DEFAULT_CUSTOM_APPEARANCE).terminalOpacity,
+      ),
       minimumContrastRatio: getMinimumContrastRatio(terminalTheme),
     })
     const fitAddon = new FitAddon()
@@ -961,9 +965,13 @@ export function useXtermSession(params: {
     const ro = new ResizeObserver(scheduleObservedResize)
     ro.observe(container)
     const remeasureFont = () => {
+      const current = useProjectsStore.getState().preferences
+      terminal.options.fontSize = (
+        current.customAppearance ?? DEFAULT_CUSTOM_APPEARANCE
+      ).terminalFontSize
       terminal.options.fontFamily = remeasuredFontFamily(
         terminal.options.fontFamily,
-        resolveTerminalFontFamily(useProjectsStore.getState().preferences.terminalFontFamily),
+        resolveTerminalFontFamily(current.terminalFontFamily),
       )
       scheduleResize(true)
     }

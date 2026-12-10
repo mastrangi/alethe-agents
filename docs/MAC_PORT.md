@@ -36,6 +36,10 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `pending` · `contract` · feat(appearance): custom background picture, colors, transparency, corners and fonts
+  - Files: `src-tauri/src/appearance.rs`, `src/lib/appearance/custom.ts`, `src/components/WallpaperLayer/`, `src/components/modals/preferences/CustomAppearanceSection.tsx`, `src/components/XTermView/`
+  - Contract: preferences gain `customAppearance` (`wallpaperPath`, `wallpaperDim`, `wallpaperBlur`, `panelOpacity`, `terminalOpacity`, `accent`, `background`, `panel`, `text`, `radiusScale`, `uiFont`, `terminalFontSize`; see `normalizeCustomAppearance` for ranges). The picture is copied into the profile folder as `wallpaper-<ms>.jpg` (`sips`, longest side 2880 px). New commands `appearance_import_wallpaper`, `appearance_clear_wallpaper`, `appearance_read_wallpaper`, `appearance_mac_wallpaper` (NSWorkspace `desktopImageURLForScreen`).
+
 - `pending` · `contract` · fix(spotify): pick songs without bringing Spotify to the front
   - Files: `src-tauri/src/spotify_library.rs`, `src-tauri/src/spotify_local.rs`, `src/lib/spotify/playOnMac.ts`, `src/hooks/useJam.ts`, `src/components/SpotifyPanel/index.tsx`
   - Contract: `spotify_play` gains `positionMs` and `thisMac` (plays on the account's Computer device named like `scutil --get ComputerName`, else the active computer, else the only one; `spotify_no_device` otherwise). The app tries it first for every song switch on the Mac and falls back to `spotify_local_control` `playUri`/`playAt`, after which the backend hides Spotify (NSRunningApplication `hide`) if it was not the front app.

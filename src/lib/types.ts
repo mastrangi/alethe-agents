@@ -949,6 +949,8 @@ export type Preferences = {
   shellPath: string | null
   /** Font stack for the terminal. A Nerd Font is required for prompts such as oh-my-posh. */
   terminalFontFamily: string
+  /** Background picture, colors, transparency, corners and fonts on top of the chosen theme. */
+  customAppearance: CustomAppearance
   // Default false keeps scrolling and searching with the pane in the classic renderer.
   claudeFullscreen?: boolean
   /**
@@ -1034,6 +1036,48 @@ export type ProjectsFile = {
 }
 
 /** Ships with Windows and macOS; none of these carry Powerline or Nerd Font glyphs. */
+/**
+ * Personal look layered over the theme. `null` colors and fonts keep the theme's own; numbers at
+ * their default change nothing.
+ */
+export type CustomAppearance = {
+  /** A copy saved in the profile's folder by `appearance_import_wallpaper`. */
+  wallpaperPath: string | null
+  /** 0 (picture as is) to 0.85 (almost black). */
+  wallpaperDim: number
+  /** Blur in px, 0 to 40. */
+  wallpaperBlur: number
+  /** Opacity of the sidebars, panes and bars: 0.3 to 1. Only lower than 1 with a picture. */
+  panelOpacity: number
+  /** Opacity of the terminal's own background: 0 to 1. */
+  terminalOpacity: number
+  accent: string | null
+  background: string | null
+  panel: string | null
+  text: string | null
+  /** Multiplies the theme's corner radii: 0 (square) to 2.5. */
+  radiusScale: number
+  /** Font family for the interface; null keeps the theme's. */
+  uiFont: string | null
+  /** Terminal text size in px, 10 to 24. */
+  terminalFontSize: number
+}
+
+export const DEFAULT_CUSTOM_APPEARANCE: CustomAppearance = {
+  wallpaperPath: null,
+  wallpaperDim: 0.35,
+  wallpaperBlur: 0,
+  panelOpacity: 0.8,
+  terminalOpacity: 1,
+  accent: null,
+  background: null,
+  panel: null,
+  text: null,
+  radiusScale: 1,
+  uiFont: null,
+  terminalFontSize: 14,
+}
+
 export const DEFAULT_TERMINAL_FONT_FAMILY = 'Cascadia Mono, Consolas, "Courier New", monospace'
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -1169,6 +1213,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   },
   shellPath: null,
   terminalFontFamily: DEFAULT_TERMINAL_FONT_FAMILY,
+  customAppearance: DEFAULT_CUSTOM_APPEARANCE,
   claudeFullscreen: false,
   pomodoroWorkMinutes: 25,
   pomodoroShortBreakMinutes: 5,

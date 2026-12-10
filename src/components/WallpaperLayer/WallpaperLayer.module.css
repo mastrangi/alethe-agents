@@ -1,0 +1,22 @@
+.layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.picture {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center;
+  transition: none;
+}
+
+.dim {
+  position: absolute;
+  inset: 0;
+  background: var(--wallpaper-dim);
+  transition: opacity 0.18s ease;
+}

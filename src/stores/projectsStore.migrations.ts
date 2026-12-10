@@ -1,5 +1,6 @@
 import { nanoid } from 'nanoid'
 
+import { normalizeCustomAppearance } from '../lib/appearance/custom'
 import { normalizeClaudeAccounts } from '../lib/claudeAccounts'
 import { sanitizeCustomAgents } from '../lib/customAgents'
 import { normalizeExperimentalAgentPermissionMode } from '../lib/experimentalAgentPolicy'
@@ -268,6 +269,7 @@ export function normalizePreferences(raw: LegacyPreferences | undefined): Prefer
     terminalFontFamily:
       normalizeNonEmptyString(raw?.terminalFontFamily) ?? DEFAULT_TERMINAL_FONT_FAMILY,
     claudeFullscreen: Boolean(raw?.claudeFullscreen),
+    customAppearance: normalizeCustomAppearance(raw?.customAppearance),
   }
 }
 

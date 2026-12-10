@@ -598,3 +598,22 @@ export function spotifyPlay(
     thisMac: target.thisMac,
   })
 }
+
+/** Copies a picture into the active profile as the window background; returns its new path. */
+export function appearanceImportWallpaper(source: string): Promise<string> {
+  return invoke('appearance_import_wallpaper', { source })
+}
+
+export function appearanceClearWallpaper(): Promise<void> {
+  return invoke('appearance_clear_wallpaper')
+}
+
+/** Bytes of a picture saved by `appearanceImportWallpaper`. */
+export function appearanceReadWallpaper(path: string): Promise<ArrayBuffer> {
+  return invoke('appearance_read_wallpaper', { path })
+}
+
+/** Path of the picture on this Mac's desktop. */
+export function appearanceMacWallpaper(): Promise<string> {
+  return invoke('appearance_mac_wallpaper')
+}

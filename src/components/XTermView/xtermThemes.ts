@@ -1,3 +1,4 @@
+import { terminalBackground } from '../../lib/appearance/custom'
 import { themeContributions } from '../../lib/plugins/registry'
 import { isLightTheme } from '../../lib/themes'
 import type { BuiltinTheme, Theme } from '../../lib/types'
@@ -265,8 +266,10 @@ function contributedXtermTheme(theme: Theme) {
   return contribution.terminal ? { ...base, ...contribution.terminal } : base
 }
 
-export function getXtermTheme(theme: Theme) {
-  return XTERM_THEMES[theme as BuiltinTheme] ?? contributedXtermTheme(theme) ?? DARK_THEME
+export function getXtermTheme(theme: Theme, opacity = 1) {
+  const palette = XTERM_THEMES[theme as BuiltinTheme] ?? contributedXtermTheme(theme) ?? DARK_THEME
+  if (opacity >= 1) return palette
+  return { ...palette, background: terminalBackground(palette.background, opacity) }
 }
 
 const LIGHT_MINIMUM_CONTRAST_RATIO = 4.5

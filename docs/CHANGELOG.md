@@ -10,6 +10,14 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+### Added
+
+- **Customize the look (Settings → Appearance → Customize).** A background picture of your own,
+  or the Mac's wallpaper, with darken and blur; see-through sidebars and panes over it; terminal
+  opacity; an accent color from a palette or any color; your own background, panel and text
+  colors; rounder or squarer corners; the interface font; and the terminal text size. Everything
+  sits on top of the chosen theme, is saved per profile and can be reset in one click.
+
 ## [1.7.12] — 2026-12-10
 
 ### Fixed
