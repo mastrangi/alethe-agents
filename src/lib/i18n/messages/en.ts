@@ -1633,6 +1633,8 @@ export const en = {
   'whatsNew.close': 'Got it',
   'whatsNew.update': 'View update',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1712.note1':
+    'Picking a song or a song change in a jam no longer brings the Spotify window to the front (with Spotify connected).',
   'whatsNew.v1711.note1':
     'Listen along is now a jam: in Friends, invite a friend and you both play, pause, skip and add songs to a shared queue.',
   'whatsNew.v1711.note2':

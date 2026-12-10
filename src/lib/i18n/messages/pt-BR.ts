@@ -1664,6 +1664,8 @@ export const ptBR: Record<MessageKey, string> = {
   'whatsNew.close': 'Entendi',
   'whatsNew.update': 'Ver atualização',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1712.note1':
+    'Escolher uma música ou trocar de música na Jam não traz mais a janela do Spotify para a frente (com o Spotify conectado).',
   'whatsNew.v1711.note1':
     'Ouvir junto agora é uma Jam: em Amigos, convide um amigo e os dois tocam, pausam, passam música e adicionam à mesma fila.',
   'whatsNew.v1711.note2':

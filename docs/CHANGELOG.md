@@ -10,6 +10,8 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+## [1.7.12] — 2026-12-10
+
 ### Fixed
 
 - **Spotify no longer jumps to the front when a song is picked.** Choosing a song in the panel or

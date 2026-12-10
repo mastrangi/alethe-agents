@@ -1410,6 +1410,8 @@ export const zhCN: Record<MessageKey, string> = {
   'whatsNew.close': '明白了',
   'whatsNew.update': '查看更新',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1712.note1':
+    '选择歌曲或在一起听中切歌时，Spotify 窗口不再跳到最前（需已连接 Spotify）。',
   'whatsNew.v1711.note1':
     '一起听升级为 Jam：在好友中邀请好友，双方都能播放、暂停、切歌并向共享队列添加歌曲。',
   'whatsNew.v1711.note2':
