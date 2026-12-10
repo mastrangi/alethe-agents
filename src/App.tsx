@@ -62,6 +62,7 @@ import { useCodexSessionBridge } from './hooks/useCodexSessionBridge'
 import { useDiscordPresence } from './hooks/useDiscordPresence'
 import { useFriends } from './hooks/useFriends'
 import { useKeybindings } from './hooks/useKeybindings'
+import { useListenAlong } from './hooks/useListenAlong'
 import { useOpenRouterUsage } from './hooks/useOpenRouterUsage'
 import { useOrchestrationSettingsSync } from './hooks/useOrchestrationSettingsSync'
 import { usePlaybooksSync } from './hooks/usePlaybooksSync'
@@ -237,6 +238,7 @@ export default function App() {
   useAiMemoryAutoStart(hydrated)
   useCloudSync(hydrated, activeProfileId)
   useFriends(hydrated)
+  useListenAlong()
 
   useEffect(() => {
     void ghosttyKillAll().catch(() => {

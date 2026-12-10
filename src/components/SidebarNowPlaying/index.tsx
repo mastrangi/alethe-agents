@@ -2,6 +2,8 @@ import { Pause, Play, SkipBack, SkipForward } from 'lucide-react'
 
 import { useNowPlaying } from '../../hooks/useNowPlaying'
 import { useT } from '../../lib/i18n'
+import { useProjectsStore } from '../../stores/projectsStore'
+import { useUiStore } from '../../stores/uiStore'
 import styles from './SidebarNowPlaying.module.css'
 
 /** Compact Now Playing row displayed above the sidebar profile footer. */
@@ -9,6 +11,10 @@ export function SidebarNowPlaying() {
   const t = useT()
   const { current, source, control } = useNowPlaying(true)
   const controllable = source === 'local'
+  const openPanel = () => {
+    useUiStore.getState().showSpotifySidebar()
+    useProjectsStore.getState().setPreferences({ rightSidebarVisible: true })
+  }
 
   if (!current) return null
 
@@ -17,22 +23,29 @@ export function SidebarNowPlaying() {
       className={`${styles.row} ${controllable ? styles.controllable : ''}`}
       title={`${current.track} — ${current.artist}${current.playing ? '' : ` (${t('widget.paused')})`}`}
     >
-      <div className={styles.cover}>
-        {current.cover_url ? (
-          <img
-            src={current.cover_url}
-            alt=""
-            draggable={false}
-            onError={(e) => {
-              ;(e.currentTarget as HTMLImageElement).style.visibility = 'hidden'
-            }}
-          />
-        ) : null}
-      </div>
-      <div className={styles.text}>
-        <div className={styles.track}>{current.track}</div>
-        <div className={styles.artist}>{current.artist}</div>
-      </div>
+      <button
+        type="button"
+        className={styles.open}
+        onClick={openPanel}
+        aria-label={t('spotify.openPanel')}
+      >
+        <div className={styles.cover}>
+          {current.cover_url ? (
+            <img
+              src={current.cover_url}
+              alt=""
+              draggable={false}
+              onError={(e) => {
+                ;(e.currentTarget as HTMLImageElement).style.visibility = 'hidden'
+              }}
+            />
+          ) : null}
+        </div>
+        <div className={styles.text}>
+          <div className={styles.track}>{current.track}</div>
+          <div className={styles.artist}>{current.artist}</div>
+        </div>
+      </button>
       <span className={styles.status}>{current.playing ? <Equalizer /> : <Paused />}</span>
       {controllable ? (
         <span className={styles.controls}>

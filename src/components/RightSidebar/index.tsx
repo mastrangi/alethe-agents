@@ -7,6 +7,7 @@ import {
   FileText,
   GitPullRequest,
   Maximize2,
+  Music,
   PanelRightClose,
   Plug,
   RefreshCw,
@@ -33,6 +34,7 @@ import { hasFileDragPayload, readFileDragPayload } from '../../lib/fileDrag'
 import { useT } from '../../lib/i18n'
 import { isMarkdownPath } from '../../lib/markdownSidebarHistory'
 import { basename } from '../../lib/paths'
+import { isMacOS } from '../../lib/platform'
 import { sidebarTabLabel, sidebarTabPanelLabel } from '../../lib/plugins'
 import {
   listProjectPlans,
@@ -52,6 +54,7 @@ import { ContributedView } from '../ContributedView'
 import { McpPanel } from '../McpPanel'
 import { PluginsSidebar } from '../PluginsSidebar'
 import { PullRequestsSidebar } from '../PullRequestsSidebar'
+import { SpotifyPanel } from '../SpotifyPanel'
 import { DotmCircular2 } from '../ui/dotm-circular-2'
 import { AgentsPanel } from './AgentsPanel'
 import styles from './RightSidebar.module.css'
@@ -67,6 +70,7 @@ export function RightSidebar() {
   const showMcp = useUiStore((state) => state.showMcpSidebar)
   const showPrs = useUiStore((state) => state.showPrsSidebar)
   const showAgents = useUiStore((state) => state.showAgentsSidebar)
+  const showSpotify = useUiStore((state) => state.showSpotifySidebar)
   const openModal = useUiStore((state) => state.openModal_)
   const preferences = useProjectsStore((state) => state.preferences)
   const setPreferences = useProjectsStore((state) => state.setPreferences)
@@ -88,6 +92,8 @@ export function RightSidebar() {
   const prsEnabled = preferences.enabledFeatures.prs
   const agentsPanelEnabled = preferences.enabledFeatures.agentsPanel
   const gsdSyncAvailable = useGsdSyncAvailable()
+  // The Spotify app on the Mac needs no setup; elsewhere the tab waits for a Web API client.
+  const spotifyAvailable = isMacOS() || preferences.spotifyClientId.trim().length > 0
   // The panel now survives its features being turned off one by one, so a mode whose
   // feature was disabled has to fall back instead of rendering a hidden feature.
   useEffect(() => {
@@ -97,6 +103,7 @@ export function RightSidebar() {
       (mode === 'mcp' && mcpEnabled) ||
       (mode === 'prs' && prsEnabled) ||
       (mode === 'agents' && agentsPanelEnabled) ||
+      (mode === 'spotify' && spotifyAvailable) ||
       mode === 'plugins' ||
       contributedTabs.some((tab) => tab.id === mode)
     if (modeStillEnabled) return
@@ -107,6 +114,7 @@ export function RightSidebar() {
     mcpEnabled,
     prsEnabled,
     agentsPanelEnabled,
+    spotifyAvailable,
     mode,
     openMarkdown,
   ])
@@ -195,6 +203,19 @@ export function RightSidebar() {
             <span>{t('rightSidebar.agentsTab')}</span>
           </button>
         ) : null}
+        {spotifyAvailable ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'spotify'}
+            className={`${styles.sidebarTab} ${mode === 'spotify' ? styles.sidebarTabActive : ''}`}
+            onClick={showSpotify}
+            title={t('spotify.tab')}
+          >
+            <Music size={14} />
+            <span>{t('spotify.tab')}</span>
+          </button>
+        ) : null}
         <button
           type="button"
           role="tab"
@@ -235,6 +256,7 @@ export function RightSidebar() {
         {mode === 'mcp' && mcpEnabled ? <McpPanel /> : null}
         {mode === 'prs' && prsEnabled ? <PullRequestsSidebar /> : null}
         {mode === 'agents' && agentsPanelEnabled ? <AgentsPanel /> : null}
+        {mode === 'spotify' && spotifyAvailable ? <SpotifyPanel /> : null}
         {mode === 'plugins' ? <PluginsSidebar /> : null}
         {contributedTab ? (
           <section className={styles.contributedPanel}>

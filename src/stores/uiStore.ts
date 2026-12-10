@@ -64,7 +64,7 @@ type ModalKind =
 export type ActiveView = 'home' | 'workspace' | 'agentCanvas' | 'agentSandbox'
 /** Open on purpose: plugins contribute right-sidebar tabs at runtime. */
 export type RightSidebarMode =
-  'markdown' | 'gsdSync' | 'mcp' | 'prs' | 'plugins' | 'agents' | (string & {})
+  'markdown' | 'gsdSync' | 'mcp' | 'prs' | 'plugins' | 'agents' | 'spotify' | (string & {})
 export type MarkdownSidebarTab = { path: string; title: string }
 
 export type MemorySample = MemoryStats & {
@@ -201,6 +201,8 @@ type UiState = {
   showMcpSidebar: () => void
   showPrsSidebar: () => void
   showAgentsSidebar: () => void
+  /** Opens the right sidebar on the Spotify panel. */
+  showSpotifySidebar: () => void
   setAgentsSidebarPrev: (prev: { mode: RightSidebarMode; visible: boolean } | null) => void
   setAgentCanvasSession: (session: { folder: string; ptyId: string } | null) => void
   setInspectorPty: (ptyId: string | null) => void
@@ -363,6 +365,7 @@ export const useUiStore = create<UiState>((set) => ({
   showMcpSidebar: () => set({ rightSidebarMode: 'mcp' }),
   showPrsSidebar: () => set({ rightSidebarMode: 'prs' }),
   showAgentsSidebar: () => set({ rightSidebarMode: 'agents' }),
+  showSpotifySidebar: () => set({ rightSidebarMode: 'spotify' }),
   setAgentsSidebarPrev: (prev) => set({ agentsSidebarPrev: prev }),
   setAgentCanvasSession: (session) => set({ agentCanvasSession: session }),
   setInspectorPty: (ptyId) => set({ inspectorPtyId: ptyId }),

@@ -37,6 +37,7 @@ GITHUB_WEB = os.environ.get("GITHUB_WEB", "https://github.com")
 SESSION_TTL_S = 90 * 24 * 3600
 MAX_CHAT_CHARS = 4000
 MAX_PRESENCE_BYTES = 32 * 1024
+LISTENING_URI = re.compile(r"spotify:track:[A-Za-z0-9]{1,40}")
 MAX_FRAME_BYTES = 64 * 1024
 MAX_FRIENDS = 500
 HISTORY_PAGE = 50
@@ -474,6 +475,18 @@ def clean_presence(raw: Any) -> dict[str, Any] | None:
                 "track": track,
                 "artist": artist.strip()[:120] if isinstance(artist, str) else "",
             }
+            uri = listening.get("uri")
+            if isinstance(uri, str) and LISTENING_URI.fullmatch(uri):
+                position = listening.get("positionMs")
+                at = listening.get("at")
+                out["listening"]["uri"] = uri
+                out["listening"]["positionMs"] = (
+                    int(position)
+                    if isinstance(position, (int, float)) and 0 <= position < 86_400_000
+                    else 0
+                )
+                if isinstance(at, (int, float)) and at > 0:
+                    out["listening"]["at"] = int(at)
     status = raw.get("status")
     if isinstance(status, str):
         out["status"] = status[:16]

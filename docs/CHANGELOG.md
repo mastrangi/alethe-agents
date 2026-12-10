@@ -10,6 +10,23 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+### Added
+
+- **Spotify panel in the right sidebar.** A large cover, a progress bar you can drag, previous,
+  play/pause, next, shuffle, repeat and volume for the Spotify app on the Mac. Click the track in
+  the left sidebar to open it.
+- **Search, playlists, liked songs and the queue.** With a Spotify account connected (the panel
+  explains the one-time setup), search songs and playlists, open your playlists, play any song,
+  and add songs to the queue (Premium). Spotify only lists the songs of playlists you own or
+  collaborate on; the others can still be played whole.
+- **Listen along with friends.** In Friends, "Listen along" makes your Spotify play the same song
+  at the same moment as a friend and follow them as they change tracks, pause or seek.
+
+### Changed
+
+- Connecting Spotify now asks for permission to read your playlists and liked songs and to control
+  playback. If you had connected before, connect again from the Spotify panel.
+
 ## [1.7.9] — 2026-12-08
 
 ### Fixed

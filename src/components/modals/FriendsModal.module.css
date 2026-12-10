@@ -141,7 +141,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--status-online);
+  color: var(--status-active);
 }
 
 .avatarWrap {
@@ -555,9 +555,11 @@ button.meName {
 }
 .listeningLine svg {
   flex: none;
-  color: var(--status-online);
+  color: var(--status-active);
 }
 .listeningLine strong {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   color: var(--fg);
   font-weight: 500;

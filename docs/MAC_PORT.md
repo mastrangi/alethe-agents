@@ -36,6 +36,9 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `pending` · `contract` · feat(spotify): Spotify panel, library (search, playlists, liked songs, queue) and listen along with friends
+  - Files: `src/components/SpotifyPanel/`, `src/hooks/useListenAlong.ts`, `src/lib/spotify/`, `src/stores/nowPlayingStore.ts`, `src-tauri/src/spotify_library.rs`, `src-tauri/src/spotify_local.rs`, `src-tauri/src/spotify.rs`, `server/friends/main.py`
+  - Contract: new commands `spotify_search { query, offset }` (tracks + playlists, 10 per page), `spotify_playlists { offset }`, `spotify_playlist_tracks { playlistId, offset }` (`/playlists/{id}/items`), `spotify_saved_tracks { offset }`, `spotify_queue`, `spotify_queue_add { uri }`, `spotify_play { uri?, context? }`, each also taking the Spotify credentials; errors are `spotify_not_connected | spotify_forbidden | spotify_not_found | spotify_no_device | spotify_rate_limited`. `spotify_local_control` gains `volume | seek | shuffle | repeat | play | pause | playUri | playAt` with `value`, `uri`, `context`. `NowPlaying` gains `uri`, `volume`, `shuffle`, `repeat`. OAuth scopes add `user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read`. Presence `listening` may carry `uri`, `positionMs`, `at`. Right sidebar mode `spotify`.
 - `n/a` · `platform` · fix(updater): allow the separate download and install updater commands
   - Files: `src-tauri/capabilities/default.json`
   - Contract: none; Tauri capability only.

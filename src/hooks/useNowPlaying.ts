@@ -10,6 +10,7 @@ import {
   type SpotifyLocalAction,
   spotifyLocalControl,
   spotifyLocalCurrent,
+  type SpotifyLocalOptions,
   spotifyLogin,
   spotifyLogout,
   spotifyStatus,
@@ -107,10 +108,11 @@ export type NowPlayingState = {
   connect: () => Promise<void>
   disconnect: () => Promise<void>
   refresh: () => Promise<void>
-  control: (action: SpotifyLocalAction) => Promise<void>
+  control: (action: SpotifyLocalAction, options?: SpotifyLocalOptions) => Promise<void>
+  credentials: SpotifyCredentials
 }
 
-export function useNowPlaying(enabled: boolean): NowPlayingState {
+export function useNowPlaying(enabled: boolean, pollMs: number = POLL_MS): NowPlayingState {
   const spotifyClientId = useProjectsStore((s) => s.preferences.spotifyClientId)
   const spotifyClientSecret = useProjectsStore((s) => s.preferences.spotifyClientSecret)
   const setPreferences = useProjectsStore((s) => s.setPreferences)
@@ -138,11 +140,15 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
         setCurrent(fetched.np)
         setSource(fetched.source)
         saveLastTrack(fetched.np)
-        useNowPlayingStore.setState({ current: fetched.np, source: fetched.source })
+        useNowPlayingStore.setState({
+          current: fetched.np,
+          source: fetched.source,
+          fetchedAt: Date.now(),
+        })
       } else {
         setCurrent((previous) => (previous ? { ...previous, playing: false } : null))
         setSource(null)
-        useNowPlayingStore.setState({ current: null, source: null })
+        useNowPlayingStore.setState({ current: null, source: null, fetchedAt: Date.now() })
       }
       setError(null)
     } catch (err) {
@@ -171,9 +177,9 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
   useEffect(() => {
     if (!enabled || (!connected && !localAvailable())) return
     void fetchCurrent()
-    const id = setInterval(fetchCurrent, POLL_MS)
+    const id = setInterval(fetchCurrent, pollMs)
     return () => clearInterval(id)
-  }, [enabled, connected, fetchCurrent])
+  }, [enabled, connected, fetchCurrent, pollMs])
 
   const connect = async () => {
     setLoading(true)
@@ -197,9 +203,9 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
     }
   }
 
-  const control = async (action: SpotifyLocalAction) => {
+  const control = async (action: SpotifyLocalAction, options?: SpotifyLocalOptions) => {
     try {
-      await spotifyLocalControl(action)
+      await spotifyLocalControl(action, options)
     } catch (err) {
       if (String(err).includes('spotify_local_denied')) localDenied = true
       setError(String(err))
@@ -225,5 +231,6 @@ export function useNowPlaying(enabled: boolean): NowPlayingState {
     disconnect,
     refresh: fetchCurrent,
     control,
+    credentials,
   }
 }

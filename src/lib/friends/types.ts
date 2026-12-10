@@ -32,6 +32,11 @@ export type PresenceTokens = {
 export type PresenceListening = {
   track: string
   artist: string
+  /** `spotify:track:<id>`, so friends can listen along. Absent from older app versions. */
+  uri?: string
+  /** Position (ms) at `at` (epoch ms); friends extrapolate from there. */
+  positionMs?: number
+  at?: number
 }
 
 /** What one person publishes to their friends. Only the fields they chose to share are present. */

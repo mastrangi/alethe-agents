@@ -5,12 +5,14 @@ import { normalizeFriendsSharing } from '../lib/friends/sharing'
 import { summarizeHistory, type TokenSummary } from '../lib/friends/tokens'
 import { getTokenHistory } from '../lib/tauri'
 import { useFriendsStore } from '../stores/friendsStore'
-import { useNowPlayingStore } from '../stores/nowPlayingStore'
+import { extrapolatedProgress, useNowPlayingStore } from '../stores/nowPlayingStore'
 import { useProjectsStore } from '../stores/projectsStore'
 import { useTerminalsStore } from '../stores/terminalsStore'
 
 const TOKENS_REFRESH_MS = 5 * 60_000
 const PRESENCE_DEBOUNCE_MS = 1_500
+/** A position this far from the expected one counts as a seek and is republished. */
+const SEEK_TOLERANCE_MS = 4_000
 
 /**
  * Keeps the token totals (read from the whole history on this machine) and, when signed in to
@@ -29,19 +31,26 @@ export function useFriends(hydrated: boolean): void {
       presenceTimer = null
       const { projects, preferences } = useProjectsStore.getState()
       const sharing = normalizeFriendsSharing(preferences.friendsSharing)
-      const playing = useNowPlayingStore.getState().current
-      useFriendsStore
-        .getState()
-        .publishPresence(
-          buildPresence(
-            projects,
-            useTerminalsStore.getState().byPtyId,
-            sharing,
-            tokens,
-            Date.now(),
-            playing?.playing ? { track: playing.track, artist: playing.artist } : null,
-          ),
-        )
+      const { current: playing, fetchedAt } = useNowPlayingStore.getState()
+      const now = Date.now()
+      useFriendsStore.getState().publishPresence(
+        buildPresence(
+          projects,
+          useTerminalsStore.getState().byPtyId,
+          sharing,
+          tokens,
+          now,
+          playing?.playing
+            ? {
+                track: playing.track,
+                artist: playing.artist,
+                uri: playing.uri ?? undefined,
+                positionMs: extrapolatedProgress(playing, fetchedAt, now),
+                at: now,
+              }
+            : null,
+        ),
+      )
       // Take the status line down when it runs out, even if nothing else changes.
       if (statusTimer !== null) window.clearTimeout(statusTimer)
       statusTimer = null
@@ -74,12 +83,19 @@ export function useFriends(hydrated: boolean): void {
         schedulePresence()
       }
     })
-    // Republish only when the track or play state changes, not on every progress tick.
+    // Republish when the track or play state changes, or on a seek (the position jumped away from
+    // where it should be), not on every progress tick.
     const unsubscribeNowPlaying = useNowPlayingStore.subscribe((state, prev) => {
       const a = state.current
       const b = prev.current
+      if (a === b) return
       if (a?.track !== b?.track || a?.artist !== b?.artist || a?.playing !== b?.playing) {
         schedulePresence()
+        return
+      }
+      if (a && b && a.playing) {
+        const expected = extrapolatedProgress(b, prev.fetchedAt, state.fetchedAt)
+        if (Math.abs(a.progress_ms - expected) > SEEK_TOLERANCE_MS) schedulePresence()
       }
     })
     const unsubscribeFriends = useFriendsStore.subscribe((state, prev) => {

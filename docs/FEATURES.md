@@ -164,6 +164,12 @@ Custom grids support `colSpan`, `rowSpan`, drag-and-drop swapping, and resizable
 - Previous, play/pause and next on the sidebar row (hover) while the track comes from the Mac app.
 - Friends can see the track playing (name and artist only), unless turned off in the sharing
   settings.
+- Spotify panel (right sidebar): large cover, draggable progress, shuffle, repeat and volume for
+  the Mac app; with the Web API connected, search (10 results a page), the person's playlists
+  (`/playlists/{id}/items`, which only lists playlists they own or collaborate on), liked songs,
+  the queue, and adding to it (Premium). On the Mac, playing goes through the Spotify app.
+- Listen along: follows a friend's track and position on the Mac's Spotify app, re-syncing on
+  track changes, pauses and seeks beyond 5 seconds; stops when the friend leaves or stops sharing.
 
 ## Agent Planning
 

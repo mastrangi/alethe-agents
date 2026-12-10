@@ -16,14 +16,16 @@ use crate::paths::app_data_dir;
 use crate::secure_store::{OsSecretStore, SecretKind, SecretStore};
 
 const REDIRECT_URI: &str = "http://127.0.0.1:8888/callback";
-const SCOPES: &str =
-    "user-read-currently-playing user-read-playback-state user-read-recently-played";
+/// Reading playback and the library, plus queue/play (Premium). Older logins lack the library and
+/// playback scopes and must reconnect: those calls answer 403 (`spotify_forbidden`).
+const SCOPES: &str = "user-read-currently-playing user-read-playback-state user-read-recently-played \
+     user-modify-playback-state playlist-read-private playlist-read-collaborative user-library-read";
 const AUTHORIZE_URL: &str = "https://accounts.spotify.com/authorize";
 const TOKEN_URL: &str = "https://accounts.spotify.com/api/token";
 const NOW_PLAYING_URL: &str = "https://api.spotify.com/v1/me/player/currently-playing";
 const RECENTLY_PLAYED_URL: &str = "https://api.spotify.com/v1/me/player/recently-played?limit=1";
 
-fn http_client() -> &'static reqwest::Client {
+pub(crate) fn http_client() -> &'static reqwest::Client {
     static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
     CLIENT.get_or_init(reqwest::Client::new)
 }
@@ -38,16 +40,16 @@ impl Drop for LoginGuard {
 }
 
 #[derive(Clone, Debug)]
-struct SpotifyCredentials {
+pub(crate) struct SpotifyCredentials {
     client_id: String,
     client_secret: String,
 }
 
-fn active_profile_id(app: &AppHandle) -> Result<String, String> {
+pub(crate) fn active_profile_id(app: &AppHandle) -> Result<String, String> {
     Ok(crate::profiles::ensure_profiles_index(app)?.active_profile_id)
 }
 
-fn resolve_credentials(
+pub(crate) fn resolve_credentials(
     profile_id: &str,
     client_id: Option<String>,
     client_secret: Option<String>,
@@ -521,7 +523,7 @@ fn rotated_refresh_token(previous: String, replacement: Option<String>) -> Strin
         .unwrap_or(previous)
 }
 
-async fn ensure_fresh_access_token(
+pub(crate) async fn ensure_fresh_access_token(
     app: &AppHandle,
     credentials: &SpotifyCredentials,
 ) -> Result<String, String> {
@@ -678,6 +680,12 @@ pub struct NowPlaying {
     pub duration_ms: u64,
     pub progress_ms: u64,
     pub track_url: Option<String>,
+    /// `spotify:track:<id>`, when known.
+    pub uri: Option<String>,
+    /// Only the Spotify app on the Mac reports these three.
+    pub volume: Option<u8>,
+    pub shuffle: Option<bool>,
+    pub repeat: Option<bool>,
 }
 
 fn parse_track(item: &serde_json::Value, playing: bool, progress_ms: u64) -> Option<NowPlaying> {
@@ -706,9 +714,14 @@ fn parse_track(item: &serde_json::Value, playing: bool, progress_ms: u64) -> Opt
         .get("album")
         .and_then(|value| value.get("images"))
         .and_then(|value| value.as_array())
-        .and_then(|images| images.last())
+        .and_then(|images| images.first())
         .and_then(|image| image.get("url"))
         .and_then(|value| value.as_str())
+        .map(String::from);
+    let uri = item
+        .get("uri")
+        .and_then(|value| value.as_str())
+        .filter(|value| value.starts_with("spotify:track:"))
         .map(String::from);
     let track_url = item
         .get("external_urls")
@@ -729,6 +742,8 @@ fn parse_track(item: &serde_json::Value, playing: bool, progress_ms: u64) -> Opt
         duration_ms,
         progress_ms,
         track_url,
+        uri,
+        ..Default::default()
     })
 }
 
@@ -1143,7 +1158,7 @@ mod tests {
         assert_eq!(parsed.artist, "An Artist");
         assert_eq!(
             parsed.cover_url.as_deref(),
-            Some("https://example.com/small.jpg")
+            Some("https://example.com/large.jpg")
         );
     }
 }

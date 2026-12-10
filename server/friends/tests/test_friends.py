@@ -286,3 +286,25 @@ def test_listening_is_trimmed_and_validated(env):
     assert clean["listening"] == {"track": "x" * 120, "artist": ""}
     assert "listening" not in main.clean_presence({"listening": {"track": "  "}})
     assert "listening" not in main.clean_presence({"listening": "Song"})
+
+
+def test_listening_uri_and_position_are_validated(env):
+    main, _, _ = env
+    clean = main.clean_presence(
+        {"listening": {"track": "Song", "uri": "spotify:track:abc123", "positionMs": 4200.7, "at": 99}}
+    )
+    assert clean["listening"] == {
+        "track": "Song",
+        "artist": "",
+        "uri": "spotify:track:abc123",
+        "positionMs": 4200,
+        "at": 99,
+    }
+    bad = main.clean_presence(
+        {"listening": {"track": "Song", "uri": 'spotify:track:a" & quit', "positionMs": -1}}
+    )
+    assert "uri" not in bad["listening"] and "positionMs" not in bad["listening"]
+    odd = main.clean_presence(
+        {"listening": {"track": "Song", "uri": "spotify:track:x", "positionMs": "9", "at": -5}}
+    )
+    assert odd["listening"]["positionMs"] == 0 and "at" not in odd["listening"]

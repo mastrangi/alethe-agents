@@ -145,6 +145,23 @@ describe('friends presence', () => {
       song,
     )
     expect(hidden.listening).toBeUndefined()
+    const withUri = buildPresence(projects, ptys, normalizeFriendsSharing(base), null, 1000, {
+      ...song,
+      uri: 'spotify:track:abc123',
+      positionMs: 4200.6,
+    })
+    expect(withUri.listening).toEqual({
+      track: 'Song',
+      artist: 'Band',
+      uri: 'spotify:track:abc123',
+      positionMs: 4201,
+      at: 1000,
+    })
+    const badUri = buildPresence(projects, ptys, normalizeFriendsSharing(base), null, 1000, {
+      ...song,
+      uri: 'spotify:track:a" & quit',
+    })
+    expect(badUri.listening?.uri).toBeUndefined()
     const nothing = buildPresence(projects, ptys, normalizeFriendsSharing(base), null, 1000, null)
     expect(nothing.listening).toBeUndefined()
     const offline = buildPresence(

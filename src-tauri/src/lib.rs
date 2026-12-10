@@ -94,6 +94,7 @@ mod speech_download;
 mod speech_cloud;
 mod speech_vad;
 mod spotify;
+mod spotify_library;
 mod spotify_local;
 mod stats;
 mod supervisor;
@@ -581,6 +582,13 @@ pub fn run() {
             spotify::spotify_get_current,
             spotify_local::spotify_local_current,
             spotify_local::spotify_local_control,
+            spotify_library::spotify_search,
+            spotify_library::spotify_playlists,
+            spotify_library::spotify_playlist_tracks,
+            spotify_library::spotify_saved_tracks,
+            spotify_library::spotify_queue,
+            spotify_library::spotify_queue_add,
+            spotify_library::spotify_play,
             claude_sessions::snapshot_claude_sessions,
             claude_sessions::claude_session_exists,
             claude_sessions::list_claude_sessions,

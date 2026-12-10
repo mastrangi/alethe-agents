@@ -32,9 +32,11 @@ import { saveFile } from '../../lib/dialog'
 import { chatFileUrl } from '../../lib/friends/api'
 import type { ChatFile, Friend, FriendUser, Presence } from '../../lib/friends/types'
 import { getLocale, intlLocale, type TFunction, useT } from '../../lib/i18n'
+import { isMacOS } from '../../lib/platform'
 import { openInBrowser, saveFriendFile, writeClipboardText } from '../../lib/tauri'
 import { compareToBooks } from '../../lib/tokenBooks'
 import { type ChatThread, useFriendsStore } from '../../stores/friendsStore'
+import { useNowPlayingStore } from '../../stores/nowPlayingStore'
 import { useProjectsStore } from '../../stores/projectsStore'
 import { useUiStore } from '../../stores/uiStore'
 import controls from './controls.module.css'
@@ -158,6 +160,30 @@ function listeningLine(friend: Friend): string | null {
   const listening = friend.online ? friend.presence?.listening : undefined
   if (!listening?.track) return null
   return listening.artist ? `${listening.track} · ${listening.artist}` : listening.track
+}
+
+/** Follows the friend's Spotify on this Mac; needs the track id, which older versions omit. */
+function ListenAlongButton({ friend }: { friend: Friend }) {
+  const t = useT()
+  const following = useNowPlayingStore((s) => s.listenAlong)
+  const setListenAlong = useNowPlayingStore((s) => s.setListenAlong)
+  if (!isMacOS() || !friend.presence?.listening?.uri) return null
+  const active = following?.toLowerCase() === friend.login.toLowerCase()
+  return (
+    <button
+      type="button"
+      className={`${controls.btn} ${controls.btnSm}`}
+      onClick={() => {
+        setListenAlong(active ? null : friend.login)
+        if (!active) {
+          useUiStore.getState().showSpotifySidebar()
+          useProjectsStore.getState().setPreferences({ rightSidebarVisible: true })
+        }
+      }}
+    >
+      {active ? t('spotify.stopListeningAlong') : t('spotify.listenAlong')}
+    </button>
+  )
 }
 
 function time(at: number): string {
@@ -621,11 +647,12 @@ function FriendDetail({ friend, onRemove }: { friend: Friend; onRemove: () => vo
 
       {status ? <p className={styles.statusLine}>{status}</p> : null}
       {listeningLine(friend) ? (
-        <p className={styles.listeningLine}>
+        <div className={styles.listeningLine}>
           <Music size={12} aria-hidden="true" />
           <span>{t('friends.listening')}</span>
           <strong>{listeningLine(friend)}</strong>
-        </p>
+          <ListenAlongButton friend={friend} />
+        </div>
       ) : null}
       {!friend.online && friend.lastPresence ? (
         <p className={styles.muted}>

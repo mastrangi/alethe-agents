@@ -460,6 +460,12 @@ export type NowPlaying = {
   duration_ms: number
   progress_ms: number
   track_url: string | null
+  /** `spotify:track:<id>`, when known. */
+  uri?: string | null
+  /** Only the Spotify app on the Mac reports these three. */
+  volume?: number | null
+  shuffle?: boolean | null
+  repeat?: boolean | null
 }
 
 export type SpotifyCredentials = {
@@ -488,9 +494,98 @@ export function spotifyLocalCurrent(): Promise<NowPlaying | null> {
   return invoke<NowPlaying | null>('spotify_local_current')
 }
 
-export type SpotifyLocalAction = 'playpause' | 'next' | 'previous'
+export type SpotifyLocalAction =
+  | 'playpause'
+  | 'play'
+  | 'pause'
+  | 'next'
+  | 'previous'
+  | 'volume'
+  | 'seek'
+  | 'shuffle'
+  | 'repeat'
+  | 'playUri'
+  | 'playAt'
+
+export type SpotifyLocalOptions = {
+  /** Volume 0–100, position in seconds, or 1/0 for shuffle and repeat. */
+  value?: number
+  /** `spotify:track:<id>` for `playUri` / `playAt`. */
+  uri?: string
+  /** `spotify:playlist|album|artist:<id>` to play in, or alone to play all of it. */
+  context?: string
+}
 
 /** Sends a playback command to the Spotify desktop app on this Mac; no-op when it is closed. */
-export function spotifyLocalControl(action: SpotifyLocalAction): Promise<void> {
-  return invoke('spotify_local_control', { action })
+export function spotifyLocalControl(
+  action: SpotifyLocalAction,
+  options: SpotifyLocalOptions = {},
+): Promise<void> {
+  return invoke('spotify_local_control', { action, ...options })
+}
+
+export type SpotifyTrack = {
+  uri: string
+  name: string
+  artist: string
+  album: string
+  cover_url: string | null
+  duration_ms: number
+}
+
+export type SpotifyPlaylist = {
+  id: string
+  uri: string
+  name: string
+  owner: string
+  cover_url: string | null
+  total: number
+}
+
+export type SpotifyPage<T> = { items: T[]; total: number; offset: number }
+
+export function spotifySearch(
+  credentials: SpotifyCredentials,
+  query: string,
+  offset = 0,
+): Promise<{ tracks: SpotifyTrack[]; playlists: SpotifyPlaylist[] }> {
+  return invoke('spotify_search', { ...credentials, query, offset })
+}
+
+export function spotifyPlaylists(
+  credentials: SpotifyCredentials,
+  offset = 0,
+): Promise<SpotifyPage<SpotifyPlaylist>> {
+  return invoke('spotify_playlists', { ...credentials, offset })
+}
+
+export function spotifyPlaylistTracks(
+  credentials: SpotifyCredentials,
+  playlistId: string,
+  offset = 0,
+): Promise<SpotifyPage<SpotifyTrack>> {
+  return invoke('spotify_playlist_tracks', { ...credentials, playlistId, offset })
+}
+
+export function spotifySavedTracks(
+  credentials: SpotifyCredentials,
+  offset = 0,
+): Promise<SpotifyPage<SpotifyTrack>> {
+  return invoke('spotify_saved_tracks', { ...credentials, offset })
+}
+
+export function spotifyQueue(credentials: SpotifyCredentials): Promise<SpotifyTrack[]> {
+  return invoke('spotify_queue', { ...credentials })
+}
+
+export function spotifyQueueAdd(credentials: SpotifyCredentials, uri: string): Promise<void> {
+  return invoke('spotify_queue_add', { ...credentials, uri })
+}
+
+/** Web API playback on the active device (Premium); the Mac uses `spotifyLocalControl` instead. */
+export function spotifyPlay(
+  credentials: SpotifyCredentials,
+  target: { uri?: string; context?: string },
+): Promise<void> {
+  return invoke('spotify_play', { ...credentials, ...target })
 }

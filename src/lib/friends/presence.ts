@@ -65,6 +65,11 @@ export function buildPresence(
       track: listening.track.trim().slice(0, 120),
       artist: listening.artist.trim().slice(0, 120),
     }
+    if (listening.uri && /^spotify:track:[A-Za-z0-9]{1,40}$/.test(listening.uri)) {
+      presence.listening.uri = listening.uri
+      presence.listening.positionMs = Math.max(0, Math.round(listening.positionMs ?? 0))
+      presence.listening.at = Math.round(listening.at ?? now)
+    }
   }
   return presence
 }
