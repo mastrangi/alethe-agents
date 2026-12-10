@@ -36,6 +36,9 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `pending` · `ui` · fix(appearance): terminal opacity also applies to the terminal's host background
+  - Files: `src/components/XTermView/index.tsx`
+
 - `pending` · `contract` · feat(appearance): custom background picture, colors, transparency, corners and fonts
   - Files: `src-tauri/src/appearance.rs`, `src/lib/appearance/custom.ts`, `src/components/WallpaperLayer/`, `src/components/modals/preferences/CustomAppearanceSection.tsx`, `src/components/XTermView/`
   - Contract: preferences gain `customAppearance` (`wallpaperPath`, `wallpaperDim`, `wallpaperBlur`, `panelOpacity`, `terminalOpacity`, `accent`, `background`, `panel`, `text`, `radiusScale`, `uiFont`, `terminalFontSize`; see `normalizeCustomAppearance` for ranges). The picture is copied into the profile folder as `wallpaper-<ms>.jpg` (`sips`, longest side 2880 px). New commands `appearance_import_wallpaper`, `appearance_clear_wallpaper`, `appearance_read_wallpaper`, `appearance_mac_wallpaper` (NSWorkspace `desktopImageURLForScreen`).

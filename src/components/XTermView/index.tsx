@@ -480,7 +480,7 @@ export function XTermView({
       <div
         ref={containerRef}
         className={`${styles.host} ${dropActive ? styles.dropActive : ''}`}
-        style={{ background: getXtermTheme(terminalTheme).background }}
+        style={{ background: getXtermTheme(terminalTheme, terminalOpacity).background }}
       />
       {bootLabel && !commandNotFound ? (
         <div className={styles.bootOverlay}>
