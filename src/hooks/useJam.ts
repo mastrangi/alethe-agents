@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 
 import { isMacOS } from '../lib/platform'
-import { jamStep } from '../lib/spotify/jam'
+import { jamStep, jamTrackOf } from '../lib/spotify/jam'
 import { playOnThisMac } from '../lib/spotify/playOnMac'
 import { spotifyLocalControl, spotifyLocalCurrent } from '../lib/tauri'
 import { useFriendsStore } from '../stores/friendsStore'
@@ -41,16 +41,26 @@ export function useJam(): void {
         const latest = useFriendsStore.getState().jam
         if (!latest) return
         const now = Date.now()
+        const me = useFriendsStore.getState().me?.login.toLowerCase()
+        const isDj = Boolean(me && latest.dj?.toLowerCase() === me)
+        const progress = mine ? extrapolatedProgress(mine, fetchedAt, now) : 0
         const step = jamStep(
           latest,
           jamClockOffset,
-          mine ? { ...mine, progress_ms: extrapolatedProgress(mine, fetchedAt, now) } : null,
+          mine ? { ...mine, progress_ms: progress } : null,
           now,
+          isDj,
         )
         lastVersion = latest.version
         if (step.kind === 'none') return
         lastAction = Date.now()
-        if (step.kind === 'play') {
+        if (step.kind === 'autoplay') {
+          const track = jamTrackOf(mine)
+          if (track)
+            useFriendsStore.getState().jamControl('autoplay', { track, positionMs: progress })
+        } else if (step.kind === 'skip') {
+          await spotifyLocalControl('next')
+        } else if (step.kind === 'play') {
           await playOnThisMac({ uri: step.uri, positionMs: step.seconds * 1000 })
         } else if (step.kind === 'seek') {
           await spotifyLocalControl('seek', { value: step.seconds })

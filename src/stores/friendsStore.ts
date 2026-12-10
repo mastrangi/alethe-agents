@@ -100,7 +100,8 @@ type FriendsState = {
       | 'previous'
       | 'queue_add'
       | 'queue_remove'
-      | 'queue_play',
+      | 'queue_play'
+      | 'autoplay',
     payload?: { track?: JamTrack; positionMs?: number; itemId?: string },
   ) => void
 }

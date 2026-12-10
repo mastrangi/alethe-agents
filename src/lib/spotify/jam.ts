@@ -11,6 +11,10 @@ export type JamStep =
   | { kind: 'play'; uri: string; seconds: number }
   | { kind: 'seek'; seconds: number }
   | { kind: 'resume' }
+  /** DJ only: this Mac's Spotify moved on by itself; the jam follows it. */
+  | { kind: 'autoplay' }
+  /** DJ only: ask this Mac's Spotify for its next song (its own autoplay picks it). */
+  | { kind: 'skip' }
   | { kind: 'none' }
 
 /** Where the jam's track is now (ms). `offset` is the server clock minus this machine's. */
@@ -30,8 +34,19 @@ export function jamStep(
   offset: number,
   mine: Pick<NowPlaying, 'uri' | 'playing' | 'progress_ms'> | null,
   now: number = Date.now(),
+  dj = false,
 ): JamStep {
   if (!jam.track) return mine?.playing ? { kind: 'pause' } : { kind: 'none' }
+  if (jam.waitingAutoplay) {
+    // The queue ran out. The DJ's Spotify picks a song like the last one; the others wait in
+    // silence instead of hearing their own Spotify's pick for a moment.
+    if (!mine) return { kind: 'none' }
+    const onEnded = mine.uri === jam.track.uri
+    if (!dj) return mine.playing && !onEnded ? { kind: 'pause' } : { kind: 'none' }
+    if (onEnded || (mine.uri != null && jam.recent?.includes(mine.uri))) return { kind: 'skip' }
+    if (mine.playing && mine.uri?.startsWith('spotify:track:')) return { kind: 'autoplay' }
+    return { kind: 'none' }
+  }
   const target = jamPosition(jam, offset, now)
   // At the very end Spotify may already start a song of its own; the server moves the jam on
   // half a second after the end, and that change brings this Mac along.

@@ -2046,6 +2046,10 @@ export const en = {
   'jam.decline': 'Decline',
   'jam.invited': '@{login} wants to listen together',
   'jam.sent': 'Invite sent',
+  'jam.emptyHint':
+    'Nothing playing yet. Pick a song in Search and it starts for everyone in the jam.',
+  'jam.autoplayHint': 'The queue is over: the next song comes by itself, in the same style.',
+  'jam.inviteToJam': 'Invite to jam',
   'jam.inviteHint': 'Listen together: both control the song and share a queue',
   'jam.queued': 'Added to the jam queue',
   'jam.nowPlaying': 'Playing in the jam',

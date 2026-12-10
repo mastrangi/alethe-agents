@@ -36,6 +36,10 @@ Mac synced through: `v1.7.0` (`80e44a3`)
 
 ## Unreleased
 
+- `pending` · `contract` · feat(jam): keep playing like Spotify when the queue runs out
+  - Files: `server/friends/main.py`, `src/lib/spotify/jam.ts`, `src/hooks/useJam.ts`, `src/lib/friends/types.ts`, `src/components/SpotifyPanel/index.tsx`, `src/components/modals/FriendsModal.tsx`
+  - Contract: the jam state gains `waitingAutoplay`, `dj` (login) and `recent` (last 50 URIs). With an empty queue, the end of a song or `next` sets `waitingAutoplay` and the position to the song's end. The DJ's app then sends local `next` to Spotify if it is still on that song or on a recent one, and reports Spotify's new song with `jam_control` `autoplay` (`track`, `positionMs`); the others pause their own Spotify's pick and wait. The server stops the jam after 15 s without a report. `queue_add` while waiting plays at once.
+
 - `pending` · `ui` · fix(appearance): terminal opacity also applies to the terminal's host background
   - Files: `src/components/XTermView/index.tsx`
 

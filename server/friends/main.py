@@ -678,6 +678,11 @@ JAM_MAX_QUEUE = 100
 JAM_INVITE_TTL_S = 10 * 60
 # Someone whose app disconnects keeps their place this long (an update, a flaky network).
 JAM_GRACE_S = 60
+# When the queue runs out, the jam follows what the DJ's own Spotify autoplays next (songs like
+# the last one). Without an answer in this time, the jam stops as before.
+JAM_AUTOPLAY_WAIT_S = 15
+# Songs already played in the jam, so autoplay never brings one back.
+JAM_RECENT_MAX = 200
 JAM_TRACK_URI = re.compile(r"^spotify:track:[A-Za-z0-9]{1,40}$")
 
 
@@ -724,6 +729,10 @@ class Jam:
         self.queue: list[dict[str, Any]] = []
         self.version = 0
         self.timer: asyncio.Task | None = None
+        # Who chose the song playing now: their Spotify picks what follows the queue.
+        self.dj: int | None = None
+        self.waiting = False
+        self.recent: list[str] = []
 
     def position_now(self, at: int | None = None) -> int:
         at = now_ms() if at is None else at
@@ -737,19 +746,44 @@ class Jam:
         self.position_ms = min(position_ms, duration) if duration else position_ms
         self.at_ms = now_ms()
 
-    def play(self, track: dict[str, Any], position_ms: int = 0) -> None:
+    def play(self, track: dict[str, Any], position_ms: int = 0, by: int | None = None) -> None:
         self.track = track
         self.playing = True
+        self.waiting = False
         self.set_position(position_ms)
+        if by is not None:
+            self.dj = by
+        uri = track["uri"]
+        if uri in self.recent:
+            self.recent.remove(uri)
+        self.recent = [*self.recent, uri][-JAM_RECENT_MAX:]
+
+    def stop(self) -> None:
+        self.playing = False
+        self.waiting = False
+        self.set_position(0)
 
     def advance(self) -> None:
-        """The next song of the queue, or stopped at the end of the current one."""
+        """The next song of the queue; with none, wait for the DJ's Spotify to pick one."""
         if self.queue:
             item = self.queue.pop(0)
-            self.play({k: item[k] for k in ("uri", "name", "artist", "coverUrl", "durationMs")})
+            self.play(
+                {k: item[k] for k in ("uri", "name", "artist", "coverUrl", "durationMs")},
+                by=item.get("addedBy"),
+            )
+        elif self.track is not None:
+            # The song counts as over for everyone (also on a skip) while the DJ's Spotify moves on.
+            self.playing = True
+            self.waiting = True
+            self.set_position((self.track or {}).get("durationMs") or 0)
         else:
-            self.playing = False
-            self.set_position(0)
+            self.stop()
+
+    def dj_id(self) -> int | None:
+        """The DJ while online in the jam, otherwise the first member online."""
+        if self.dj in self.members and hub.online(self.dj):
+            return self.dj
+        return next((uid for uid in self.members if hub.online(uid)), self.dj)
 
     def view(self, s: Store) -> dict[str, Any]:
         logins = {}
@@ -770,6 +804,9 @@ class Jam:
             "queue": [
                 {**item, "addedBy": logins.get(item["addedBy"], "")} for item in self.queue
             ],
+            "waitingAutoplay": self.waiting,
+            "dj": logins.get(self.dj_id() or 0, ""),
+            "recent": self.recent[-50:],
             "version": self.version,
         }
 
@@ -811,9 +848,12 @@ def schedule_track_end(jam: Jam) -> None:
         jam.timer.cancel()
         jam.timer = None
     duration = (jam.track or {}).get("durationMs") or 0
-    if not jam.playing or not duration:
+    if not jam.playing or (not duration and not jam.waiting):
         return
-    remaining = max(0, duration - jam.position_now()) / 1000 + 0.5
+    if jam.waiting:
+        remaining = float(JAM_AUTOPLAY_WAIT_S)
+    else:
+        remaining = max(0, duration - jam.position_now()) / 1000 + 0.5
     version = jam.version
 
     async def ended() -> None:
@@ -822,7 +862,10 @@ def schedule_track_end(jam: Jam) -> None:
         if jam.version != version or jams.by_id.get(jam.id) is not jam:
             return
         jam.timer = None
-        jam.advance()
+        if jam.waiting:
+            jam.stop()  # The DJ's Spotify did not move on (autoplay off, or offline).
+        else:
+            jam.advance()
         await broadcast_jam(jam)
 
     try:
@@ -927,11 +970,13 @@ async def handle_jam(user_id: int, kind: str, msg: dict[str, Any], ws: WebSocket
             seed = clean_track(msg.get("track"))
             p = msg.get("positionMs")
             position = int(p) if isinstance(p, (int, float)) and p >= 0 else 0
+            seed_by = user_id
             if seed is None and inv.get("track"):
                 seed = inv["track"]
                 position = inv.get("positionMs", 0) + int((time.time() - inv["at"]) * 1000)
+                seed_by = other["id"]
             if seed is not None:
-                jam.play(seed, position)
+                jam.play(seed, position, by=seed_by)
         if len(jam.members) >= JAM_MAX_MEMBERS:
             await error("jam_full")
             return
@@ -959,12 +1004,22 @@ async def handle_jam(user_id: int, kind: str, msg: dict[str, Any], ws: WebSocket
         if track is None:
             await error("bad_track")
             return
-        jam.play(track, int(position) if has_position else 0)
+        jam.play(track, int(position) if has_position else 0, by=user_id)
+    elif action == "autoplay":
+        # The DJ's Spotify moved on by itself after the last song: everyone follows it.
+        track = clean_track(msg.get("track"))
+        if track is None:
+            await error("bad_track")
+            return
+        if not jam.waiting or user_id != jam.dj_id() or track["uri"] in jam.recent:
+            return
+        jam.play(track, int(position) if has_position else 0, by=user_id)
     elif action == "pause":
         if not jam.playing:
             return
         jam.set_position(jam.position_now())
         jam.playing = False
+        jam.waiting = False
     elif action == "resume":
         if jam.track is None or jam.playing:
             return
@@ -973,12 +1028,14 @@ async def handle_jam(user_id: int, kind: str, msg: dict[str, Any], ws: WebSocket
     elif action == "seek":
         if jam.track is None or not has_position:
             return
+        jam.waiting = False
         jam.set_position(int(position))
     elif action == "next":
         jam.advance()
     elif action == "previous":
         if jam.track is None:
             return
+        jam.waiting = False
         jam.set_position(0)
     elif action == "queue_add":
         track = clean_track(msg.get("track"))
@@ -988,8 +1045,9 @@ async def handle_jam(user_id: int, kind: str, msg: dict[str, Any], ws: WebSocket
         if len(jam.queue) >= JAM_MAX_QUEUE:
             await error("jam_queue_full")
             return
-        if jam.track is None:
-            jam.play(track)
+        # Nothing playing, or the queue already ran out: the song starts now.
+        if jam.track is None or jam.waiting:
+            jam.play(track, by=user_id)
         else:
             jam.queue.append({**track, "id": secrets.token_urlsafe(6), "addedBy": user_id})
     elif action == "queue_remove":

@@ -74,3 +74,22 @@ describe('jamTrackOf', () => {
     expect(jamTrackOf(null)).toBeNull()
   })
 })
+
+describe('jamStep when the queue runs out', () => {
+  const ended = jam({ waitingAutoplay: true, positionMs: 200_000, recent: [track.uri] })
+  const next = { uri: 'spotify:track:new', playing: true, progress_ms: 1_000 }
+
+  it('lets the DJ follow its own Spotify, never back to a song already played', () => {
+    const onEnded = { uri: track.uri, playing: true, progress_ms: 120_000 }
+    expect(jamStep(ended, 0, onEnded, 0, true)).toEqual({ kind: 'skip' })
+    expect(jamStep(ended, 0, next, 0, true)).toEqual({ kind: 'autoplay' })
+    const repeat = jam({ ...ended, recent: [track.uri, next.uri] })
+    expect(jamStep(repeat, 0, next, 0, true)).toEqual({ kind: 'skip' })
+  })
+
+  it('keeps the others quiet instead of on their own Spotify pick', () => {
+    expect(jamStep(ended, 0, next, 0, false)).toEqual({ kind: 'pause' })
+    expect(jamStep(ended, 0, { ...next, playing: false }, 0, false)).toEqual({ kind: 'none' })
+    expect(jamStep(ended, 0, { ...next, uri: track.uri }, 0, false)).toEqual({ kind: 'none' })
+  })
+})

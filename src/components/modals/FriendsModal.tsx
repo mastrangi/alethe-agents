@@ -202,7 +202,11 @@ function JamButton({ friend }: { friend: Friend }) {
       onClick={() => jamInvite(friend.login, currentForJam())}
       title={t('jam.inviteHint')}
     >
-      {sent ? t('jam.sent') : t('spotify.listenAlong')}
+      {sent
+        ? t('jam.sent')
+        : friend.presence?.listening?.track
+          ? t('spotify.listenAlong')
+          : t('jam.inviteToJam')}
     </button>
   )
 }

@@ -2078,6 +2078,10 @@ export const ptBR: Record<MessageKey, string> = {
   'jam.decline': 'Recusar',
   'jam.invited': '@{login} quer ouvir junto',
   'jam.sent': 'Convite enviado',
+  'jam.emptyHint':
+    'Nada tocando ainda. Escolha uma música na Busca e ela começa para todo mundo da Jam.',
+  'jam.autoplayHint': 'A fila acabou: a próxima música vem sozinha, no mesmo estilo.',
+  'jam.inviteToJam': 'Chamar pra Jam',
   'jam.inviteHint': 'Ouvir junto: os dois controlam a música e dividem a fila',
   'jam.queued': 'Adicionada à fila da Jam',
   'jam.nowPlaying': 'Tocando na Jam',

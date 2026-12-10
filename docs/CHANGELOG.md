@@ -10,6 +10,15 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+### Changed
+
+- **A jam keeps playing when the queue runs out.** Like Spotify, songs in the same style follow on
+  their own: the jam follows what the Spotify app of whoever picked the last song autoplays next,
+  never a song the jam already played. Skipping with an empty queue does the same. If that
+  Spotify has autoplay off, the jam stops as before.
+- **Invite friends to a jam without listening to anything.** The button reads "Invite to jam" when
+  the friend is not listening, and an empty jam says how to start it.
+
 ## [1.7.14] — 2026-12-10
 
 ### Fixed

@@ -100,7 +100,7 @@ export function SpotifyPanel() {
         setLibraryError(spotifyErrorText(t, error))
       }
     },
-    [control, credentials, mac, refresh, t],
+    [credentials, mac, refresh, t],
   )
 
   const queue = useCallback(
@@ -311,7 +311,10 @@ function JamQueueTab() {
             </span>
           </div>
         </>
-      ) : null}
+      ) : (
+        <p className={styles.jamHint}>{t('jam.emptyHint')}</p>
+      )}
+      {jam.waitingAutoplay ? <p className={styles.jamHint}>{t('jam.autoplayHint')}</p> : null}
       <h5 className={styles.groupTitle}>{t('spotify.upNext')}</h5>
       {jam.queue.map((item) => (
         <div key={item.id} className={styles.row}>

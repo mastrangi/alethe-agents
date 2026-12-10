@@ -99,6 +99,12 @@ export type Jam = {
   at: number
   serverNow: number
   queue: JamQueueItem[]
+  /** The queue ran out: the song is over and the DJ's Spotify is picking the next one. */
+  waitingAutoplay?: boolean
+  /** Login of the member whose Spotify picks what follows the queue. */
+  dj?: string
+  /** URIs already played in this jam, oldest first. */
+  recent?: string[]
   version: number
 }
 

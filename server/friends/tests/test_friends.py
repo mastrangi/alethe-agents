@@ -413,8 +413,12 @@ def test_jam_position_and_queue_order():
     jam.queue = [{**main.clean_track(OTHER), "id": "q1", "addedBy": 1}]
     jam.advance()
     assert jam.track["uri"] == OTHER["uri"] and jam.playing and jam.queue == []
+    # The queue ran out: the song counts as over while the DJ's Spotify picks the next one.
     jam.advance()
-    assert jam.playing is False and jam.position_ms == 0
+    assert jam.waiting and jam.playing and jam.position_ms == OTHER["durationMs"]
+    jam.stop()
+    assert jam.playing is False and jam.position_ms == 0 and not jam.waiting
+    assert jam.recent == [SONG["uri"], OTHER["uri"]]
 
 
 def test_jam_moves_to_the_next_song_when_one_ends(env):
@@ -432,6 +436,59 @@ def test_jam_moves_to_the_next_song_when_one_ends(env):
     # About 0.3 s of song plus the half second the server waits: then OTHER plays.
     moved = receive_type(a, "jam_state")["jam"]
     assert moved["track"]["uri"] == OTHER["uri"] and moved["queue"] == []
+    ws_a.__exit__(None, None, None)
+    ws_b.__exit__(None, None, None)
+
+
+def test_jam_follows_the_djs_autoplay_when_the_queue_runs_out(env):
+    main, client, make_user = env
+    ws_a, a, _ = connect(client, make_user("ana", 1))
+    ws_b, b, _ = connect(client, make_user("bia", 2))
+    befriend_live(a, b, "ana", "bia")
+    a.send_text(json.dumps({"type": "jam_invite", "login": "bia"}))
+    receive_type(b, "jam_invite")
+    b.send_text(json.dumps({"type": "jam_accept", "login": "ana"}))
+    empty = receive_type(a, "jam_state")["jam"]
+    receive_type(b, "jam_state")
+    # A jam can start with nobody listening; the first song picked starts it.
+    assert empty["track"] is None
+    a.send_text(json.dumps({"type": "jam_control", "action": "play", "track": SONG}))
+    started = receive_type(b, "jam_state")["jam"]
+    receive_type(a, "jam_state")
+    assert started["dj"] == "ana" and started["recent"] == [SONG["uri"]]
+
+    # Skipping with an empty queue: the song ends for everyone and the jam waits for Ana's Spotify.
+    b.send_text(json.dumps({"type": "jam_control", "action": "next"}))
+    waiting = receive_type(a, "jam_state")["jam"]
+    receive_type(b, "jam_state")
+    assert waiting["waitingAutoplay"] is True and waiting["positionMs"] == SONG["durationMs"]
+
+    # Only the DJ's Spotify is followed, and never a song already played.
+    b.send_text(json.dumps({"type": "jam_control", "action": "autoplay", "track": OTHER}))
+    a.send_text(json.dumps({"type": "jam_control", "action": "autoplay", "track": SONG}))
+    a.send_text(json.dumps({"type": "jam_control", "action": "autoplay", "track": OTHER,
+                            "positionMs": 1200}))
+    moved = receive_type(b, "jam_state")["jam"]
+    assert moved["track"]["uri"] == OTHER["uri"] and moved["waitingAutoplay"] is False
+    assert moved["positionMs"] == 1200 and moved["recent"] == [SONG["uri"], OTHER["uri"]]
+    ws_a.__exit__(None, None, None)
+    ws_b.__exit__(None, None, None)
+
+
+def test_jam_stops_when_the_djs_spotify_does_not_move_on(env, monkeypatch):
+    main, client, make_user = env
+    monkeypatch.setattr(main, "JAM_AUTOPLAY_WAIT_S", 0.3)
+    ws_a, a, _ = connect(client, make_user("ana", 1))
+    ws_b, b, _ = connect(client, make_user("bia", 2))
+    befriend_live(a, b, "ana", "bia")
+    a.send_text(json.dumps({"type": "jam_invite", "login": "bia"}))
+    receive_type(b, "jam_invite")
+    b.send_text(json.dumps({"type": "jam_accept", "login": "ana", "track": SONG}))
+    receive_type(a, "jam_state")
+    a.send_text(json.dumps({"type": "jam_control", "action": "next"}))
+    assert receive_type(a, "jam_state")["jam"]["waitingAutoplay"] is True
+    stopped = receive_type(a, "jam_state")["jam"]
+    assert stopped["playing"] is False and stopped["waitingAutoplay"] is False
     ws_a.__exit__(None, None, None)
     ws_b.__exit__(None, None, None)
 

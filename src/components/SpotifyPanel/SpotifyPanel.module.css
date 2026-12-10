@@ -424,3 +424,10 @@
 .ownApp > :not(summary) {
   margin-top: 6px;
 }
+
+.jamHint {
+  margin: 4px 0 10px;
+  color: var(--fg-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
