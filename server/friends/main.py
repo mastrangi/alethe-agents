@@ -670,6 +670,450 @@ def download_file(file_id: str, authorization: str | None = Header(default=None)
     )
 
 
+
+# ---------------------------------------------------------------- jam (listening together)
+
+JAM_MAX_MEMBERS = 10
+JAM_MAX_QUEUE = 100
+JAM_INVITE_TTL_S = 10 * 60
+# Someone whose app disconnects keeps their place this long (an update, a flaky network).
+JAM_GRACE_S = 60
+JAM_TRACK_URI = re.compile(r"^spotify:track:[A-Za-z0-9]{1,40}$")
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def clean_track(raw: Any) -> dict[str, Any] | None:
+    """A track as the app describes it, validated: only `spotify:track:` URIs and bounded text."""
+    if not isinstance(raw, dict):
+        return None
+    uri = raw.get("uri")
+    if not isinstance(uri, str) or not JAM_TRACK_URI.match(uri):
+        return None
+    name = raw.get("name")
+    artist = raw.get("artist")
+    cover = raw.get("coverUrl")
+    duration = raw.get("durationMs")
+    return {
+        "uri": uri,
+        "name": name.strip()[:200] if isinstance(name, str) else "",
+        "artist": artist.strip()[:200] if isinstance(artist, str) else "",
+        "coverUrl": cover[:500] if isinstance(cover, str) and cover.startswith("https://") else None,
+        "durationMs": int(duration)
+        if isinstance(duration, (int, float)) and 0 < duration < 86_400_000
+        else 0,
+    }
+
+
+class Jam:
+    """One shared listening session: the track, whether it plays and where, and a shared queue.
+
+    The server is the clock: `position_ms` is where the track was at `at_ms`; while playing, the
+    position now is that plus the time since. Each app makes its own Spotify match this state.
+    """
+
+    def __init__(self, members: list[int]) -> None:
+        self.id = secrets.token_urlsafe(9)
+        self.members: list[int] = members
+        self.track: dict[str, Any] | None = None
+        self.playing = False
+        self.position_ms = 0
+        self.at_ms = now_ms()
+        self.queue: list[dict[str, Any]] = []
+        self.version = 0
+        self.timer: asyncio.Task | None = None
+
+    def position_now(self, at: int | None = None) -> int:
+        at = now_ms() if at is None else at
+        pos = self.position_ms + (max(0, at - self.at_ms) if self.playing else 0)
+        duration = (self.track or {}).get("durationMs") or 0
+        return min(pos, duration) if duration else pos
+
+    def set_position(self, position_ms: int) -> None:
+        duration = (self.track or {}).get("durationMs") or 0
+        position_ms = max(0, int(position_ms))
+        self.position_ms = min(position_ms, duration) if duration else position_ms
+        self.at_ms = now_ms()
+
+    def play(self, track: dict[str, Any], position_ms: int = 0) -> None:
+        self.track = track
+        self.playing = True
+        self.set_position(position_ms)
+
+    def advance(self) -> None:
+        """The next song of the queue, or stopped at the end of the current one."""
+        if self.queue:
+            item = self.queue.pop(0)
+            self.play({k: item[k] for k in ("uri", "name", "artist", "coverUrl", "durationMs")})
+        else:
+            self.playing = False
+            self.set_position(0)
+
+    def view(self, s: Store) -> dict[str, Any]:
+        logins = {}
+        members = []
+        for uid in self.members:
+            row = s.user_by_id(uid)
+            if row:
+                logins[uid] = row["login"]
+                members.append({**user_lite(row), "online": hub.online(uid)})
+        return {
+            "id": self.id,
+            "members": members,
+            "track": self.track,
+            "playing": self.playing,
+            "positionMs": self.position_ms,
+            "at": self.at_ms,
+            "serverNow": now_ms(),
+            "queue": [
+                {**item, "addedBy": logins.get(item["addedBy"], "")} for item in self.queue
+            ],
+            "version": self.version,
+        }
+
+
+class Jams:
+    def __init__(self) -> None:
+        self.by_id: dict[str, Jam] = {}
+        self.of_user: dict[int, str] = {}
+        # (from, to) -> when, plus what the inviter was playing.
+        self.invites: dict[tuple[int, int], dict[str, Any]] = {}
+        self.leave_timers: dict[int, asyncio.Task] = {}
+
+    def jam_of(self, user_id: int) -> Jam | None:
+        jam_id = self.of_user.get(user_id)
+        return self.by_id.get(jam_id) if jam_id else None
+
+    def invite(self, sender: int, to: int) -> dict[str, Any] | None:
+        inv = self.invites.get((sender, to))
+        if inv and time.time() - inv["at"] > JAM_INVITE_TTL_S:
+            self.invites.pop((sender, to), None)
+            return None
+        return inv
+
+
+jams = Jams()
+
+
+async def broadcast_jam(jam: Jam) -> None:
+    jam.version += 1
+    schedule_track_end(jam)
+    view = jam.view(get_store())
+    for uid in list(jam.members):
+        await hub.send(uid, {"type": "jam_state", "jam": view})
+
+
+def schedule_track_end(jam: Jam) -> None:
+    """While a track plays, the server moves to the next one when it ends."""
+    if jam.timer is not None:
+        jam.timer.cancel()
+        jam.timer = None
+    duration = (jam.track or {}).get("durationMs") or 0
+    if not jam.playing or not duration:
+        return
+    remaining = max(0, duration - jam.position_now()) / 1000 + 0.5
+    version = jam.version
+
+    async def ended() -> None:
+        await asyncio.sleep(remaining)
+        # Something changed meanwhile (a skip, a pause, a seek): that change rescheduled it.
+        if jam.version != version or jams.by_id.get(jam.id) is not jam:
+            return
+        jam.timer = None
+        jam.advance()
+        await broadcast_jam(jam)
+
+    try:
+        jam.timer = asyncio.get_running_loop().create_task(ended())
+    except RuntimeError:
+        jam.timer = None
+
+
+async def leave_jam(user_id: int) -> None:
+    jam = jams.jam_of(user_id)
+    jams.of_user.pop(user_id, None)
+    if jam is None:
+        return
+    if user_id in jam.members:
+        jam.members.remove(user_id)
+    await hub.send(user_id, {"type": "jam_state", "jam": None})
+    # A jam of one is over: the last person just listens on their own.
+    if len(jam.members) < 2:
+        for uid in jam.members:
+            jams.of_user.pop(uid, None)
+            await hub.send(uid, {"type": "jam_state", "jam": None})
+        if jam.timer is not None:
+            jam.timer.cancel()
+        jams.by_id.pop(jam.id, None)
+        return
+    await broadcast_jam(jam)
+
+
+def schedule_leave(user_id: int) -> None:
+    if jams.jam_of(user_id) is None:
+        return
+
+    async def later() -> None:
+        await asyncio.sleep(JAM_GRACE_S)
+        jams.leave_timers.pop(user_id, None)
+        if not hub.online(user_id):
+            await leave_jam(user_id)
+
+    old = jams.leave_timers.pop(user_id, None)
+    if old:
+        old.cancel()
+    try:
+        jams.leave_timers[user_id] = asyncio.get_running_loop().create_task(later())
+    except RuntimeError:
+        pass
+
+
+async def handle_jam(user_id: int, kind: str, msg: dict[str, Any], ws: WebSocket) -> None:
+    s = get_store()
+
+    async def error(code: str) -> None:
+        await ws.send_text(json.dumps({"type": "error", "code": code, "ref": kind}))
+
+    if kind in ("jam_invite", "jam_accept", "jam_decline"):
+        login = str(msg.get("login") or "")
+        other = s.user_by_login(login) if LOGIN_RE.match(login) else None
+        if other is None or other["id"] == user_id or not s.are_friends(user_id, other["id"]):
+            await error("not_friends")
+            return
+        me_row = s.user_by_id(user_id)
+
+        if kind == "jam_invite":
+            mine = jams.jam_of(user_id)
+            if mine is not None and other["id"] in mine.members:
+                return
+            if mine is not None and len(mine.members) >= JAM_MAX_MEMBERS:
+                await error("jam_full")
+                return
+            jams.invites[(user_id, other["id"])] = {"at": time.time(), "track": None}
+            # What the inviter plays now starts the jam when nobody else is playing.
+            track = clean_track(msg.get("track"))
+            if track:
+                position = msg.get("positionMs")
+                jams.invites[(user_id, other["id"])]["track"] = track
+                jams.invites[(user_id, other["id"])]["positionMs"] = (
+                    int(position) if isinstance(position, (int, float)) and position >= 0 else 0
+                )
+            await hub.send(other["id"], {"type": "jam_invite", "from": user_lite(me_row)})
+            await hub.send(user_id, {"type": "jam_invite_sent", "login": other["login"]})
+            return
+
+        inv = jams.invite(other["id"], user_id)
+        if kind == "jam_decline":
+            jams.invites.pop((other["id"], user_id), None)
+            await hub.send(other["id"], {"type": "jam_invite_declined", "login": me_row["login"]})
+            return
+
+        # jam_accept
+        if inv is None:
+            await error("jam_invite_expired")
+            return
+        jams.invites.pop((other["id"], user_id), None)
+        if jams.jam_of(user_id) is not None:
+            await leave_jam(user_id)
+        jam = jams.jam_of(other["id"])
+        if jam is None:
+            jam = Jam([other["id"]])
+            jams.by_id[jam.id] = jam
+            jams.of_user[other["id"]] = jam.id
+            # "Listen along" is asked of the friend who is playing: their song starts the jam.
+            # When they play nothing, the song of the person who asked does.
+            seed = clean_track(msg.get("track"))
+            p = msg.get("positionMs")
+            position = int(p) if isinstance(p, (int, float)) and p >= 0 else 0
+            if seed is None and inv.get("track"):
+                seed = inv["track"]
+                position = inv.get("positionMs", 0) + int((time.time() - inv["at"]) * 1000)
+            if seed is not None:
+                jam.play(seed, position)
+        if len(jam.members) >= JAM_MAX_MEMBERS:
+            await error("jam_full")
+            return
+        jam.members.append(user_id)
+        jams.of_user[user_id] = jam.id
+        await broadcast_jam(jam)
+        return
+
+    if kind == "jam_leave":
+        await leave_jam(user_id)
+        return
+
+    if kind != "jam_control":
+        return
+    jam = jams.jam_of(user_id)
+    if jam is None:
+        await ws.send_text(json.dumps({"type": "jam_state", "jam": None}))
+        return
+    action = msg.get("action")
+    position = msg.get("positionMs")
+    has_position = isinstance(position, (int, float)) and position >= 0
+
+    if action == "play":
+        track = clean_track(msg.get("track"))
+        if track is None:
+            await error("bad_track")
+            return
+        jam.play(track, int(position) if has_position else 0)
+    elif action == "pause":
+        if not jam.playing:
+            return
+        jam.set_position(jam.position_now())
+        jam.playing = False
+    elif action == "resume":
+        if jam.track is None or jam.playing:
+            return
+        jam.playing = True
+        jam.at_ms = now_ms()
+    elif action == "seek":
+        if jam.track is None or not has_position:
+            return
+        jam.set_position(int(position))
+    elif action == "next":
+        jam.advance()
+    elif action == "previous":
+        if jam.track is None:
+            return
+        jam.set_position(0)
+    elif action == "queue_add":
+        track = clean_track(msg.get("track"))
+        if track is None:
+            await error("bad_track")
+            return
+        if len(jam.queue) >= JAM_MAX_QUEUE:
+            await error("jam_queue_full")
+            return
+        if jam.track is None:
+            jam.play(track)
+        else:
+            jam.queue.append({**track, "id": secrets.token_urlsafe(6), "addedBy": user_id})
+    elif action == "queue_remove":
+        item_id = msg.get("itemId")
+        before = len(jam.queue)
+        jam.queue = [item for item in jam.queue if item["id"] != item_id]
+        if len(jam.queue) == before:
+            return
+    elif action == "queue_play":
+        item_id = msg.get("itemId")
+        index = next((i for i, item in enumerate(jam.queue) if item["id"] == item_id), None)
+        if index is None:
+            return
+        # Everything before it is skipped, as in Spotify.
+        jam.queue = jam.queue[index:]
+        jam.advance()
+    else:
+        await error("bad_action")
+        return
+    await broadcast_jam(jam)
+
+
+
+# ---------------------------------------------------------------- Spotify search (shared app)
+
+SPOTIFY_CLIENT_ID = os.environ.get("SPOTIFY_CLIENT_ID", "")
+SPOTIFY_CLIENT_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET", "")
+SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token"
+SPOTIFY_SEARCH_URL = "https://api.spotify.com/v1/search"
+SPOTIFY_PAGE = 10
+SEARCH_RATE_WINDOW_S = 60
+SEARCH_RATE_MAX = 60
+
+
+class SpotifyApp:
+    """Catalog search with Alethe's own Spotify app (client credentials: no one's account), so
+    anyone signed in to Friends can find songs for a jam without setting up Spotify."""
+
+    def __init__(self) -> None:
+        self.token = ""
+        self.expires_at = 0.0
+        self.lock = asyncio.Lock()
+        self.calls: dict[int, deque[float]] = defaultdict(deque)
+
+    def allow(self, user_id: int) -> bool:
+        now = time.monotonic()
+        calls = self.calls[user_id]
+        while calls and now - calls[0] > SEARCH_RATE_WINDOW_S:
+            calls.popleft()
+        if len(calls) >= SEARCH_RATE_MAX:
+            return False
+        calls.append(now)
+        return True
+
+    async def access_token(self, client: httpx.AsyncClient) -> str:
+        async with self.lock:
+            if self.token and time.time() < self.expires_at - 60:
+                return self.token
+            r = await client.post(
+                SPOTIFY_TOKEN_URL,
+                data={"grant_type": "client_credentials"},
+                auth=(SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET),
+            )
+            if r.status_code != 200:
+                raise HTTPException(502, "Spotify refused the app")
+            data = r.json()
+            self.token = data.get("access_token", "")
+            self.expires_at = time.time() + float(data.get("expires_in", 3600))
+            return self.token
+
+
+spotify_app = SpotifyApp()
+
+
+def track_view(item: Any) -> dict[str, Any] | None:
+    """A catalog track in the shape the app uses for its own Spotify results."""
+    if not isinstance(item, dict):
+        return None
+    uri = item.get("uri")
+    if not isinstance(uri, str) or not JAM_TRACK_URI.match(uri):
+        return None
+    artists = [a.get("name", "") for a in item.get("artists") or [] if isinstance(a, dict)]
+    album = item.get("album") or {}
+    images = album.get("images") or []
+    cover = images[0].get("url") if images and isinstance(images[0], dict) else None
+    return {
+        "uri": uri,
+        "name": str(item.get("name") or "")[:200],
+        "artist": ", ".join(a for a in artists if a)[:200],
+        "album": str(album.get("name") or "")[:200],
+        "cover_url": cover if isinstance(cover, str) and cover.startswith("https://") else None,
+        "duration_ms": int(item.get("duration_ms") or 0),
+    }
+
+
+@app.get("/api/spotify/search")
+async def spotify_search(
+    q: str, offset: int = 0, authorization: str | None = Header(default=None)
+) -> dict[str, Any]:
+    me_row = _user(authorization)
+    if not SPOTIFY_CLIENT_ID or not SPOTIFY_CLIENT_SECRET:
+        raise HTTPException(503, "Search is not set up on this server")
+    query = q.strip()[:200]
+    if not query:
+        return {"tracks": [], "playlists": []}
+    if not spotify_app.allow(me_row["id"]):
+        raise HTTPException(429, "Too many searches")
+    offset = max(0, min(int(offset), 990))
+    async with httpx.AsyncClient(timeout=10) as client:
+        token = await spotify_app.access_token(client)
+        r = await client.get(
+            SPOTIFY_SEARCH_URL,
+            params={"q": query, "type": "track", "limit": SPOTIFY_PAGE, "offset": offset},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        if r.status_code == 401:
+            spotify_app.token = ""
+        if r.status_code == 429:
+            raise HTTPException(429, "Spotify is busy")
+        if r.status_code != 200:
+            raise HTTPException(502, "Spotify search failed")
+    items = (r.json().get("tracks") or {}).get("items") or []
+    return {"tracks": [t for t in (track_view(i) for i in items) if t], "playlists": []}
+
 # ---------------------------------------------------------------- WebSocket
 
 
@@ -687,6 +1131,7 @@ def snapshot_for(user_id: int) -> dict[str, Any]:
         "incoming": [user_lite(r) for r in (s.user_by_id(i) for i in incoming) if r],
         "outgoing": [user_lite(r) for r in (s.user_by_id(i) for i in outgoing) if r],
         "unread": {logins[k]: v for k, v in unread.items() if k in logins},
+        "jam": jam.view(s) if (jam := jams.jam_of(user_id)) else None,
     }
 
 
@@ -809,6 +1254,10 @@ async def handle_frame(user_id: int, msg: dict[str, Any], ws: WebSocket) -> None
             s.mark_read(user_id, other["id"])
             return
 
+    if isinstance(kind, str) and kind.startswith("jam_"):
+        await handle_jam(user_id, kind, msg, ws)
+        return
+
     if kind == "ping":
         await ws.send_text(json.dumps({"type": "pong"}))
 
@@ -834,6 +1283,9 @@ async def socket(ws: WebSocket) -> None:
     if not hub.online(user_id) and auth.get("invisible") is True:
         hub.presence[user_id] = {"status": "invisible"}
     hub.sockets[user_id].add(ws)
+    pending_leave = jams.leave_timers.pop(user_id, None)
+    if pending_leave:
+        pending_leave.cancel()
     s.touch(user_id)
     await ws.send_text(json.dumps(snapshot_for(user_id), ensure_ascii=False))
     if not was_online and visible_online(user_id):
@@ -874,3 +1326,4 @@ async def socket(ws: WebSocket) -> None:
                 hub.last.pop(user_id, None)
             s.touch(user_id)
             await notify_friends(user_id)
+            schedule_leave(user_id)

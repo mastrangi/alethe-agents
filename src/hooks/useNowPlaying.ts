@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { getLocale, translate } from '../lib/i18n'
 import { isMacOS } from '../lib/platform'
+import { controlJam } from '../lib/spotify/jamControls'
 import { readScopedStorage, writeScopedStorage } from '../lib/storageNamespace'
 import {
   type NowPlaying,
@@ -204,6 +205,8 @@ export function useNowPlaying(enabled: boolean, pollMs: number = POLL_MS): NowPl
   }
 
   const control = async (action: SpotifyLocalAction, options?: SpotifyLocalOptions) => {
+    // In a jam the buttons change it for everyone; useJam then moves this Mac along.
+    if (controlJam(action, options)) return
     try {
       await spotifyLocalControl(action, options)
     } catch (err) {

@@ -404,3 +404,23 @@
   font-size: 11px;
   user-select: all;
 }
+
+.ownApp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ownApp summary {
+  cursor: pointer;
+  color: var(--text-muted, inherit);
+}
+
+.ownApp[open] {
+  display: flex;
+}
+
+.ownApp > :not(summary) {
+  margin-top: 6px;
+}

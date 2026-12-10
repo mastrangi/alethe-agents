@@ -16,6 +16,9 @@ use crate::paths::app_data_dir;
 use crate::secure_store::{OsSecretStore, SecretKind, SecretStore};
 
 const REDIRECT_URI: &str = "http://127.0.0.1:8888/callback";
+/// Alethe's own Spotify app (a Client ID is public). Used when the person set none: they sign in
+/// with PKCE, no secret involved. Its development mode only admits accounts the app's owner added.
+const DEFAULT_CLIENT_ID: &str = "20801f1cf13d4de0b63285610ae9e523";
 /// Reading playback and the library, plus queue/play (Premium). Older logins lack the library and
 /// playback scopes and must reconnect: those calls answer 403 (`spotify_forbidden`).
 const SCOPES: &str = "user-read-currently-playing user-read-playback-state user-read-recently-played \
@@ -61,6 +64,14 @@ pub(crate) fn resolve_credentials(
         .unwrap_or_default()
         .trim()
         .to_string();
+    // No app of their own: Alethe's app with PKCE. A secret stored for an older app of theirs
+    // would not match it, so none is used.
+    if client_id.is_empty() {
+        return Ok(SpotifyCredentials {
+            client_id: DEFAULT_CLIENT_ID.to_string(),
+            client_secret: String::new(),
+        });
+    }
     let supplied_secret = client_secret.filter(|value| !value.trim().is_empty());
     let stored_secret = if supplied_secret.is_none() {
         store
@@ -76,11 +87,7 @@ pub(crate) fn resolve_credentials(
         .unwrap_or_default()
         .trim()
         .to_string();
-    if client_id.is_empty() || client_secret.is_empty() {
-        return Err(
-            "spotify credentials not configured — set Client ID/Secret in Preferences".to_string(),
-        );
-    }
+    // A Client ID without a secret signs in with PKCE.
     Ok(SpotifyCredentials {
         client_id,
         client_secret,
@@ -460,24 +467,46 @@ struct TokenResponse {
     refresh_token: Option<String>,
 }
 
-async fn exchange_code(
-    code: &str,
-    credentials: &SpotifyCredentials,
-) -> Result<TokenResponse, String> {
+/// The token request, with the app's secret when it has one, otherwise as a PKCE client.
+fn token_request(credentials: &SpotifyCredentials, body: String) -> reqwest::RequestBuilder {
+    let request = http_client()
+        .post(TOKEN_URL)
+        .header("Content-Type", "application/x-www-form-urlencoded")
+        .body(body);
+    if credentials.client_secret.is_empty() {
+        return request;
+    }
     let basic = base64::engine::general_purpose::STANDARD.encode(format!(
         "{}:{}",
         credentials.client_id, credentials.client_secret
     ));
-    let resp = http_client()
-        .post(TOKEN_URL)
-        .header("Authorization", format!("Basic {}", basic))
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(format!(
-            "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}",
-            urlencoding::encode(code),
-            urlencoding::encode(REDIRECT_URI),
-            urlencoding::encode(&credentials.client_id),
-        ))
+    request.header("Authorization", format!("Basic {}", basic))
+}
+
+/// PKCE: a random verifier, and its SHA-256 in base64url as the challenge.
+fn pkce_pair() -> (String, String) {
+    use sha2::Digest;
+    let verifier = nanoid::nanoid!(64);
+    let digest = sha2::Sha256::digest(verifier.as_bytes());
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest);
+    (verifier, challenge)
+}
+
+async fn exchange_code(
+    code: &str,
+    credentials: &SpotifyCredentials,
+    verifier: &str,
+) -> Result<TokenResponse, String> {
+    let mut body = format!(
+        "grant_type=authorization_code&code={}&redirect_uri={}&client_id={}",
+        urlencoding::encode(code),
+        urlencoding::encode(REDIRECT_URI),
+        urlencoding::encode(&credentials.client_id),
+    );
+    if credentials.client_secret.is_empty() {
+        body.push_str(&format!("&code_verifier={}", urlencoding::encode(verifier)));
+    }
+    let resp = token_request(credentials, body)
         .send()
         .await
         .map_err(|e| format!("token request: {e}"))?;
@@ -493,19 +522,12 @@ async fn refresh_token(
     refresh_token: &str,
     credentials: &SpotifyCredentials,
 ) -> Result<TokenResponse, String> {
-    let basic = base64::engine::general_purpose::STANDARD.encode(format!(
-        "{}:{}",
-        credentials.client_id, credentials.client_secret
-    ));
-    let resp = http_client()
-        .post(TOKEN_URL)
-        .header("Authorization", format!("Basic {}", basic))
-        .header("Content-Type", "application/x-www-form-urlencoded")
-        .body(format!(
-            "grant_type=refresh_token&refresh_token={}&client_id={}",
-            urlencoding::encode(refresh_token),
-            urlencoding::encode(&credentials.client_id),
-        ))
+    let body = format!(
+        "grant_type=refresh_token&refresh_token={}&client_id={}",
+        urlencoding::encode(refresh_token),
+        urlencoding::encode(&credentials.client_id),
+    );
+    let resp = token_request(credentials, body)
         .send()
         .await
         .map_err(|e| format!("refresh request: {e}"))?;
@@ -612,13 +634,20 @@ pub async fn spotify_login(
     let _guard = LoginGuard;
 
     let state = rand_state();
-    let auth_url = format!(
+    let (verifier, challenge) = pkce_pair();
+    let mut auth_url = format!(
         "{AUTHORIZE_URL}?response_type=code&client_id={}&scope={}&redirect_uri={}&state={}",
         urlencoding::encode(&credentials.client_id),
         urlencoding::encode(SCOPES),
         urlencoding::encode(REDIRECT_URI),
         urlencoding::encode(&state),
     );
+    if credentials.client_secret.is_empty() {
+        auth_url.push_str(&format!(
+            "&code_challenge_method=S256&code_challenge={}",
+            urlencoding::encode(&challenge)
+        ));
+    }
 
     // interpreta os `&` da URL como separadores de comando.
     #[cfg(target_os = "windows")]
@@ -648,7 +677,7 @@ pub async fn spotify_login(
             .await
             .map_err(|e| format!("blocking task: {e}"))??;
 
-    let token_resp = exchange_code(&code, &credentials).await?;
+    let token_resp = exchange_code(&code, &credentials, &verifier).await?;
     let tokens = StoredTokens {
         access_token: token_resp.access_token,
         refresh_token: token_resp
@@ -1137,6 +1166,30 @@ mod tests {
             store.value("profile-a", SecretKind::SpotifyRefreshToken),
             None
         );
+    }
+
+    #[test]
+    fn pkce_challenge_is_the_base64url_sha256_of_the_verifier() {
+        use base64::Engine;
+        use sha2::Digest;
+        let (verifier, challenge) = pkce_pair();
+        assert!(verifier.len() >= 43 && verifier.len() <= 128);
+        let expected = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(sha2::Sha256::digest(verifier.as_bytes()));
+        assert_eq!(challenge, expected);
+        assert!(!challenge.contains('=') && !challenge.contains('+') && !challenge.contains('/'));
+    }
+
+    #[test]
+    fn without_an_app_of_their_own_people_use_alethes_app_with_pkce() {
+        let store = MockStore::default();
+        store.put("p", SecretKind::SpotifyClientSecret, "old-secret-of-another-app");
+        let credentials = resolve_credentials("p", None, None, &store).unwrap();
+        assert_eq!(credentials.client_id, DEFAULT_CLIENT_ID);
+        assert!(credentials.client_secret.is_empty());
+        let own = resolve_credentials("p", Some("mine".into()), None, &store).unwrap();
+        assert_eq!(own.client_id, "mine");
+        assert_eq!(own.client_secret, "old-secret-of-another-app");
     }
 
     #[test]

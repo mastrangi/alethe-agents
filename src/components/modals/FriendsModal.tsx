@@ -33,10 +33,10 @@ import { chatFileUrl } from '../../lib/friends/api'
 import type { ChatFile, Friend, FriendUser, Presence } from '../../lib/friends/types'
 import { getLocale, intlLocale, type TFunction, useT } from '../../lib/i18n'
 import { isMacOS } from '../../lib/platform'
+import { currentForJam } from '../../lib/spotify/jamControls'
 import { openInBrowser, saveFriendFile, writeClipboardText } from '../../lib/tauri'
 import { compareToBooks } from '../../lib/tokenBooks'
 import { type ChatThread, useFriendsStore } from '../../stores/friendsStore'
-import { useNowPlayingStore } from '../../stores/nowPlayingStore'
 import { useProjectsStore } from '../../stores/projectsStore'
 import { useUiStore } from '../../stores/uiStore'
 import controls from './controls.module.css'
@@ -162,26 +162,47 @@ function listeningLine(friend: Friend): string | null {
   return listening.artist ? `${listening.track} · ${listening.artist}` : listening.track
 }
 
-/** Follows the friend's Spotify on this Mac; needs the track id, which older versions omit. */
-function ListenAlongButton({ friend }: { friend: Friend }) {
+/** "Listen along": asks the friend for a jam, joins theirs, or shows the jam you share. */
+function JamButton({ friend }: { friend: Friend }) {
   const t = useT()
-  const following = useNowPlayingStore((s) => s.listenAlong)
-  const setListenAlong = useNowPlayingStore((s) => s.setListenAlong)
-  if (!isMacOS() || !friend.presence?.listening?.uri) return null
-  const active = following?.toLowerCase() === friend.login.toLowerCase()
+  const login = friend.login.toLowerCase()
+  const inJamWith = useFriendsStore(
+    (s) => s.jam?.members.some((m) => m.login.toLowerCase() === login) ?? false,
+  )
+  const invited = useFriendsStore((s) => s.jamInvites.some((u) => u.login.toLowerCase() === login))
+  const sent = useFriendsStore((s) => s.jamSent.some((l) => l.toLowerCase() === login))
+  const jamInvite = useFriendsStore((s) => s.jamInvite)
+  const jamAccept = useFriendsStore((s) => s.jamAccept)
+  const jamLeave = useFriendsStore((s) => s.jamLeave)
+  if (!isMacOS() || !friend.online) return null
+  const cls = `${controls.btn} ${controls.btnSm}`
+  if (inJamWith) {
+    return (
+      <button type="button" className={cls} onClick={jamLeave}>
+        {t('jam.leave')}
+      </button>
+    )
+  }
+  if (invited) {
+    return (
+      <button
+        type="button"
+        className={`${cls} ${controls.btnPrimary}`}
+        onClick={() => jamAccept(friend.login, currentForJam())}
+      >
+        {t('jam.join')}
+      </button>
+    )
+  }
   return (
     <button
       type="button"
-      className={`${controls.btn} ${controls.btnSm}`}
-      onClick={() => {
-        setListenAlong(active ? null : friend.login)
-        if (!active) {
-          useUiStore.getState().showSpotifySidebar()
-          useProjectsStore.getState().setPreferences({ rightSidebarVisible: true })
-        }
-      }}
+      className={cls}
+      disabled={sent}
+      onClick={() => jamInvite(friend.login, currentForJam())}
+      title={t('jam.inviteHint')}
     >
-      {active ? t('spotify.stopListeningAlong') : t('spotify.listenAlong')}
+      {sent ? t('jam.sent') : t('spotify.listenAlong')}
     </button>
   )
 }
@@ -651,7 +672,7 @@ function FriendDetail({ friend, onRemove }: { friend: Friend; onRemove: () => vo
           <Music size={12} aria-hidden="true" />
           <span>{t('friends.listening')}</span>
           <strong>{listeningLine(friend)}</strong>
-          <ListenAlongButton friend={friend} />
+          <JamButton friend={friend} />
         </div>
       ) : null}
       {!friend.online && friend.lastPresence ? (

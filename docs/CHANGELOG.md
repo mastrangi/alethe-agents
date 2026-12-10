@@ -10,6 +10,19 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+### Changed
+
+- **Listen along is now a jam.** "Listen along" in Friends sends an invite; when the friend
+  accepts, you both share the same song and either of you can play, pause, skip, go back, seek and
+  add songs to a shared queue (no Premium needed). The Spotify panel shows who is in the jam, the
+  shared queue with who added each song, and invites to join or decline. Up to 10 people.
+- **Spotify without setting anything up.** Search songs (and add them to a jam) with no Spotify
+  setup at all: the search goes through the friends server with Alethe's own Spotify app. To see
+  your playlists and liked songs, just click "Connect Spotify": no app to create and no Client
+  ID/Secret to paste (the account has to be added to Alethe's Spotify app first). Using your own
+  Spotify app is still possible under "Use my own Spotify app", and the Client Secret is now
+  optional (PKCE).
+
 ## [1.7.10] — 2026-12-10
 
 ### Added

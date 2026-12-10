@@ -74,6 +74,34 @@ export type ChatMessage = {
   file?: ChatFile | null
 }
 
+/** A song as a jam shares it. */
+export type JamTrack = {
+  uri: string
+  name: string
+  artist: string
+  coverUrl: string | null
+  durationMs: number
+}
+
+export type JamQueueItem = JamTrack & { id: string; addedBy: string }
+
+/**
+ * A shared listening session ("listen along"). The server is the clock: the track was at
+ * `positionMs` at server time `at`; while `playing`, it moved on since. `serverNow` is the server's
+ * clock when it sent this, to correct for the difference with this machine.
+ */
+export type Jam = {
+  id: string
+  members: Array<FriendUser & { online: boolean }>
+  track: JamTrack | null
+  playing: boolean
+  positionMs: number
+  at: number
+  serverNow: number
+  queue: JamQueueItem[]
+  version: number
+}
+
 export type ServerFrame =
   | {
       type: 'ready'
@@ -82,7 +110,12 @@ export type ServerFrame =
       incoming: FriendUser[]
       outgoing: FriendUser[]
       unread: Record<string, number>
+      jam?: Jam | null
     }
+  | { type: 'jam_state'; jam: Jam | null }
+  | { type: 'jam_invite'; from: FriendUser }
+  | { type: 'jam_invite_sent'; login: string }
+  | { type: 'jam_invite_declined'; login: string }
   | { type: 'friend_update'; friend: Friend }
   | { type: 'friend_removed'; login: string }
   | { type: 'request_incoming'; user: FriendUser }

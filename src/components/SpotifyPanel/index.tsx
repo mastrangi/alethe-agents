@@ -10,15 +10,19 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  Users,
   Volume2,
   X,
 } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { useNowPlaying } from '../../hooks/useNowPlaying'
+import { searchSpotifyViaServer } from '../../lib/friends/api'
 import { type TFunction, useT } from '../../lib/i18n'
 import { isMacOS } from '../../lib/platform'
 import { spotifyErrorText } from '../../lib/spotify/errors'
+import { jamPosition } from '../../lib/spotify/jam'
+import { currentForJam, jamTrackFromSpotify } from '../../lib/spotify/jamControls'
 import {
   openInBrowser,
   type SpotifyCredentials,
@@ -34,6 +38,7 @@ import {
   spotifySearch,
   type SpotifyTrack,
 } from '../../lib/tauri'
+import { useFriendsStore } from '../../stores/friendsStore'
 import { extrapolatedProgress, useNowPlayingStore } from '../../stores/nowPlayingStore'
 import { useProjectsStore } from '../../stores/projectsStore'
 import { useUiStore } from '../../stores/uiStore'
@@ -46,7 +51,8 @@ const DASHBOARD_URL = 'https://developer.spotify.com/dashboard'
 const REDIRECT_URI = 'http://127.0.0.1:8888/callback'
 
 type LibraryTab = 'search' | 'playlists' | 'liked' | 'queue'
-type PlayTarget = { uri?: string; context?: string }
+/** `track` is what a jam needs to share the song; a whole playlist has none. */
+type PlayTarget = { uri?: string; context?: string; track?: SpotifyTrack }
 
 function duration(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
@@ -60,8 +66,9 @@ export function SpotifyPanel() {
   const t = useT()
   const nowPlaying = useNowPlaying(true, PANEL_POLL_MS)
   const { connected, current, source, control, credentials } = nowPlaying
-  const listenAlong = useNowPlayingStore((s) => s.listenAlong)
-  const setListenAlong = useNowPlayingStore((s) => s.setListenAlong)
+  const inJam = useFriendsStore((s) => s.jam !== null)
+  // Without a Spotify account connected, songs are searched through the friends server.
+  const friendsToken = useFriendsStore((s) => s.session?.token ?? null)
   const [tab, setTab] = useState<LibraryTab>('search')
   const [libraryError, setLibraryError] = useState<string | null>(null)
   const mac = isMacOS()
@@ -73,21 +80,36 @@ export function SpotifyPanel() {
   const play = useCallback(
     async (target: PlayTarget) => {
       setLibraryError(null)
-      // Choosing music yourself ends listening along.
-      setListenAlong(null)
+      const { jam, jamControl } = useFriendsStore.getState()
+      if (jam) {
+        // In a jam the song changes for everyone; one song at a time.
+        if (target.track) jamControl('play', { track: jamTrackFromSpotify(target.track) })
+        else setLibraryError(t('jam.wholePlaylist'))
+        return
+      }
       try {
-        if (mac) await control('playUri', target)
+        if (mac) await control('playUri', { uri: target.uri, context: target.context })
         else await spotifyPlay(credentials, target)
       } catch (error) {
         setLibraryError(spotifyErrorText(t, error))
       }
     },
-    [control, credentials, mac, setListenAlong, t],
+    [control, credentials, mac, t],
   )
 
   const queue = useCallback(
     async (track: SpotifyTrack) => {
       setLibraryError(null)
+      const { jam, jamControl } = useFriendsStore.getState()
+      if (jam) {
+        // The jam's own queue: shared, and no Premium needed.
+        jamControl('queue_add', { track: jamTrackFromSpotify(track) })
+        useUiStore.getState().pushToast({
+          title: t('jam.queued'),
+          body: `${track.name} · ${track.artist}`,
+        })
+        return
+      }
       try {
         await spotifyQueueAdd(credentials, track.uri)
         useUiStore.getState().pushToast({
@@ -103,35 +125,17 @@ export function SpotifyPanel() {
 
   return (
     <div className={styles.panel}>
+      <JamInvites />
+      <JamBar />
+
       <Player
         current={current}
-        controllable={source === 'local'}
-        onControl={(action, options) => {
-          setListenAlong(null)
-          void control(action, options)
-        }}
+        controllable={source === 'local' || (inJam && mac)}
+        inJam={inJam}
+        onControl={(action, options) => void control(action, options)}
         onVolume={(value) => void control('volume', { value })}
-        onSeek={(seconds) => {
-          setListenAlong(null)
-          void control('seek', { value: seconds })
-        }}
+        onSeek={(seconds) => void control('seek', { value: seconds })}
       />
-
-      {listenAlong ? (
-        <div className={styles.along}>
-          <Music size={13} aria-hidden="true" />
-          <span>{t('spotify.listeningAlong', { login: listenAlong })}</span>
-          <button
-            type="button"
-            className={controls.iconBtnSm}
-            onClick={() => setListenAlong(null)}
-            title={t('spotify.stopListeningAlong')}
-            aria-label={t('spotify.stopListeningAlong')}
-          >
-            <X size={13} />
-          </button>
-        </div>
-      ) : null}
 
       {!mac && source !== 'local' && current ? (
         <p className={styles.note}>{t('spotify.controlsMacOnly')}</p>
@@ -139,7 +143,19 @@ export function SpotifyPanel() {
 
       <section className={styles.library}>
         {connected === false ? (
-          <ConnectCard state={nowPlaying} />
+          <>
+            {friendsToken ? (
+              <SearchTab
+                credentials={credentials}
+                viaServer={friendsToken}
+                onPlay={play}
+                onQueue={queue}
+                onError={onLibraryError}
+              />
+            ) : null}
+            {libraryError ? <LibraryError message={libraryError} state={nowPlaying} /> : null}
+            <ConnectCard state={nowPlaying} />
+          </>
         ) : connected ? (
           <>
             <div className={styles.segmented} role="tablist">
@@ -184,7 +200,8 @@ export function SpotifyPanel() {
                 onError={onLibraryError}
               />
             ) : null}
-            {tab === 'queue' ? (
+            {tab === 'queue' && inJam ? <JamQueueTab /> : null}
+            {tab === 'queue' && !inJam ? (
               <QueueTab
                 credentials={credentials}
                 currentUri={current?.uri ?? null}
@@ -199,15 +216,143 @@ export function SpotifyPanel() {
   )
 }
 
+/** Who is in the jam, with a way out. */
+function JamBar() {
+  const t = useT()
+  const jam = useFriendsStore((s) => s.jam)
+  const me = useFriendsStore((s) => s.me)
+  const jamLeave = useFriendsStore((s) => s.jamLeave)
+  if (!jam) return null
+  const others = jam.members.filter((m) => m.login.toLowerCase() !== me?.login.toLowerCase())
+  return (
+    <div className={styles.along}>
+      <Users size={13} aria-hidden="true" />
+      <span>{t('jam.with', { logins: others.map((m) => `@${m.login}`).join(', ') || '…' })}</span>
+      <button
+        type="button"
+        className={controls.iconBtnSm}
+        onClick={jamLeave}
+        title={t('jam.leave')}
+        aria-label={t('jam.leave')}
+      >
+        <X size={13} />
+      </button>
+    </div>
+  )
+}
+
+/** Friends who asked to listen along: join or decline. */
+function JamInvites() {
+  const t = useT()
+  const invites = useFriendsStore((s) => s.jamInvites)
+  const jamAccept = useFriendsStore((s) => s.jamAccept)
+  const jamDecline = useFriendsStore((s) => s.jamDecline)
+  if (invites.length === 0) return null
+  return (
+    <>
+      {invites.map((user) => (
+        <div key={user.login} className={styles.along}>
+          <Users size={13} aria-hidden="true" />
+          <span>{t('jam.invited', { login: user.login })}</span>
+          <button
+            type="button"
+            className={`${controls.btn} ${controls.btnSm} ${controls.btnPrimary}`}
+            onClick={() => jamAccept(user.login, currentForJam())}
+          >
+            {t('jam.join')}
+          </button>
+          <button
+            type="button"
+            className={controls.iconBtnSm}
+            onClick={() => jamDecline(user.login)}
+            title={t('jam.decline')}
+            aria-label={t('jam.decline')}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** The jam's shared queue: everyone adds, plays or removes songs. */
+function JamQueueTab() {
+  const t = useT()
+  const jam = useFriendsStore((s) => s.jam)
+  const offset = useFriendsStore((s) => s.jamClockOffset)
+  const jamControl = useFriendsStore((s) => s.jamControl)
+  if (!jam) return null
+  return (
+    <div className={styles.tabBody}>
+      {jam.track ? (
+        <>
+          <h5 className={styles.groupTitle}>{t('jam.nowPlaying')}</h5>
+          <div className={styles.row}>
+            <span className={styles.rowMain}>
+              <span className={styles.rowCover}>
+                {jam.track.coverUrl ? (
+                  <img src={jam.track.coverUrl} alt="" draggable={false} />
+                ) : null}
+              </span>
+              <span className={styles.rowText}>
+                <strong>{jam.track.name}</strong>
+                <span>{jam.track.artist}</span>
+              </span>
+              <span className={styles.rowTime}>
+                {duration(jamPosition(jam, offset))} / {duration(jam.track.durationMs)}
+              </span>
+            </span>
+          </div>
+        </>
+      ) : null}
+      <h5 className={styles.groupTitle}>{t('spotify.upNext')}</h5>
+      {jam.queue.map((item) => (
+        <div key={item.id} className={styles.row}>
+          <button
+            type="button"
+            className={styles.rowMain}
+            onClick={() => jamControl('queue_play', { itemId: item.id })}
+            title={t('spotify.playTrack', { name: item.name })}
+          >
+            <span className={styles.rowCover}>
+              {item.coverUrl ? <img src={item.coverUrl} alt="" draggable={false} /> : null}
+            </span>
+            <span className={styles.rowText}>
+              <strong>{item.name}</strong>
+              <span>
+                {item.artist} · {t('jam.addedBy', { login: item.addedBy })}
+              </span>
+            </span>
+            <span className={styles.rowTime}>{duration(item.durationMs)}</span>
+          </button>
+          <button
+            type="button"
+            className={controls.iconBtnSm}
+            onClick={() => jamControl('queue_remove', { itemId: item.id })}
+            title={t('jam.removeFromQueue')}
+            aria-label={t('jam.removeFromQueue')}
+          >
+            <X size={13} />
+          </button>
+        </div>
+      ))}
+      {jam.queue.length === 0 ? <p className={styles.muted}>{t('jam.queueEmpty')}</p> : null}
+    </div>
+  )
+}
+
 type PlayerProps = {
   current: ReturnType<typeof useNowPlaying>['current']
   controllable: boolean
+  /** In a jam, shuffle and repeat do not apply: the jam's queue decides what plays next. */
+  inJam: boolean
   onControl: (action: SpotifyLocalAction, options?: SpotifyLocalOptions) => void
   onVolume: (value: number) => void
   onSeek: (seconds: number) => void
 }
 
-function Player({ current, controllable, onControl, onVolume, onSeek }: PlayerProps) {
+function Player({ current, controllable, inJam, onControl, onVolume, onSeek }: PlayerProps) {
   const t = useT()
   const fetchedAt = useNowPlayingStore((s) => s.fetchedAt)
   const [now, setNow] = useState(() => Date.now())
@@ -281,13 +426,15 @@ function Player({ current, controllable, onControl, onVolume, onSeek }: PlayerPr
       {controllable ? (
         <>
           <div className={styles.controls}>
-            <IconButton
-              label={t('spotify.shuffle')}
-              active={current.shuffle === true}
-              onClick={() => onControl('shuffle', { value: current.shuffle ? 0 : 1 })}
-            >
-              <Shuffle size={15} />
-            </IconButton>
+            {inJam ? null : (
+              <IconButton
+                label={t('spotify.shuffle')}
+                active={current.shuffle === true}
+                onClick={() => onControl('shuffle', { value: current.shuffle ? 0 : 1 })}
+              >
+                <Shuffle size={15} />
+              </IconButton>
+            )}
             <IconButton label={t('widget.previous')} onClick={() => onControl('previous')}>
               <SkipBack size={17} />
             </IconButton>
@@ -303,13 +450,15 @@ function Player({ current, controllable, onControl, onVolume, onSeek }: PlayerPr
             <IconButton label={t('widget.next')} onClick={() => onControl('next')}>
               <SkipForward size={17} />
             </IconButton>
-            <IconButton
-              label={t('spotify.repeat')}
-              active={current.repeat === true}
-              onClick={() => onControl('repeat', { value: current.repeat ? 0 : 1 })}
-            >
-              <Repeat size={15} />
-            </IconButton>
+            {inJam ? null : (
+              <IconButton
+                label={t('spotify.repeat')}
+                active={current.repeat === true}
+                onClick={() => onControl('repeat', { value: current.repeat ? 0 : 1 })}
+              >
+                <Repeat size={15} />
+              </IconButton>
+            )}
           </div>
           {volume !== null ? (
             <label className={styles.volume}>
@@ -372,46 +521,49 @@ function ConnectCard({ state }: { state: ReturnType<typeof useNowPlaying> }) {
     <div className={styles.connect}>
       <strong>{t('spotify.connect.title')}</strong>
       <p>{t('spotify.connect.body')}</p>
-      <ol>
-        <li>
-          {t('spotify.connect.step1')}{' '}
-          <button
-            type="button"
-            className={controls.btnLink}
-            onClick={() => void openInBrowser(DASHBOARD_URL)}
-          >
-            developer.spotify.com/dashboard
-          </button>
-        </li>
-        <li>
-          {t('spotify.connect.step2')} <code>{REDIRECT_URI}</code>
-        </li>
-        <li>{t('spotify.connect.step3')}</li>
-      </ol>
-      <input
-        className={controls.input}
-        placeholder="Client ID"
-        value={clientId}
-        spellCheck={false}
-        onChange={(event) => setPreferences({ spotifyClientId: event.target.value })}
-      />
-      <input
-        className={controls.input}
-        placeholder="Client Secret"
-        type="password"
-        value={clientSecret}
-        spellCheck={false}
-        onChange={(event) => setPreferences({ spotifyClientSecret: event.target.value })}
-      />
       <button
         type="button"
         className={`${controls.btn} ${controls.btnPrimary}`}
-        disabled={state.loading || !clientId.trim()}
+        disabled={state.loading}
         onClick={() => void state.connect()}
       >
         {state.loading ? t('spotify.connect.waiting') : t('spotify.connect.button')}
       </button>
       {state.error ? <p className={styles.error}>{spotifyErrorText(t, state.error)}</p> : null}
+      <details className={styles.ownApp} open={Boolean(clientId.trim()) || undefined}>
+        <summary>{t('spotify.connect.ownApp')}</summary>
+        <ol>
+          <li>
+            {t('spotify.connect.step1')}{' '}
+            <button
+              type="button"
+              className={controls.btnLink}
+              onClick={() => void openInBrowser(DASHBOARD_URL)}
+            >
+              developer.spotify.com/dashboard
+            </button>
+          </li>
+          <li>
+            {t('spotify.connect.step2')} <code>{REDIRECT_URI}</code>
+          </li>
+          <li>{t('spotify.connect.step3')}</li>
+        </ol>
+        <input
+          className={controls.input}
+          placeholder="Client ID"
+          value={clientId}
+          spellCheck={false}
+          onChange={(event) => setPreferences({ spotifyClientId: event.target.value })}
+        />
+        <input
+          className={controls.input}
+          placeholder="Client Secret"
+          type="password"
+          value={clientSecret}
+          spellCheck={false}
+          onChange={(event) => setPreferences({ spotifyClientSecret: event.target.value })}
+        />
+      </details>
     </div>
   )
 }
@@ -452,7 +604,13 @@ type LibraryProps = {
   onError: (error: unknown) => void
 }
 
-function SearchTab({ credentials, onPlay, onQueue, onError }: LibraryProps) {
+function SearchTab({
+  credentials,
+  viaServer,
+  onPlay,
+  onQueue,
+  onError,
+}: LibraryProps & { viaServer?: string }) {
   const t = useT()
   const [query, setQuery] = useState('')
   const [tracks, setTracks] = useState<SpotifyTrack[]>([])
@@ -460,6 +618,13 @@ function SearchTab({ credentials, onPlay, onQueue, onError }: LibraryProps) {
   const [loading, setLoading] = useState(false)
   const [offset, setOffset] = useState(0)
   const [openPlaylist, setOpenPlaylist] = useState<SpotifyPlaylist | null>(null)
+  const search = useCallback(
+    (text: string, from: number) =>
+      viaServer
+        ? searchSpotifyViaServer(viaServer, text, from)
+        : spotifySearch(credentials, text, from),
+    [credentials, viaServer],
+  )
 
   useEffect(() => {
     const trimmed = query.trim()
@@ -471,7 +636,7 @@ function SearchTab({ credentials, onPlay, onQueue, onError }: LibraryProps) {
     let cancelled = false
     const id = window.setTimeout(() => {
       setLoading(true)
-      spotifySearch(credentials, trimmed, 0)
+      search(trimmed, 0)
         .then((result) => {
           if (cancelled) return
           setTracks(result.tracks)
@@ -489,13 +654,13 @@ function SearchTab({ credentials, onPlay, onQueue, onError }: LibraryProps) {
       cancelled = true
       window.clearTimeout(id)
     }
-  }, [credentials, onError, query])
+  }, [search, onError, query])
 
   const more = async () => {
     const next = offset + 10
     setLoading(true)
     try {
-      const result = await spotifySearch(credentials, query.trim(), next)
+      const result = await search(query.trim(), next)
       setTracks((previous) => [...previous, ...result.tracks])
       setOffset(next)
     } catch (error) {
@@ -534,7 +699,7 @@ function SearchTab({ credentials, onPlay, onQueue, onError }: LibraryProps) {
         <TrackRow
           key={track.uri}
           track={track}
-          onPlay={() => onPlay({ uri: track.uri })}
+          onPlay={() => onPlay({ uri: track.uri, track })}
           onQueue={() => onQueue(track)}
         />
       ))}
@@ -696,7 +861,7 @@ function PlaylistDetail({
         <TrackRow
           key={`${track.uri}-${index}`}
           track={track}
-          onPlay={() => onPlay({ uri: track.uri, context: playlist.uri })}
+          onPlay={() => onPlay({ uri: track.uri, context: playlist.uri, track })}
           onQueue={() => onQueue(track)}
         />
       ))}
@@ -727,7 +892,7 @@ function LikedTab({ credentials, onPlay, onQueue, onError }: LibraryProps) {
         <TrackRow
           key={track.uri}
           track={track}
-          onPlay={() => onPlay({ uri: track.uri })}
+          onPlay={() => onPlay({ uri: track.uri, track })}
           onQueue={() => onQueue(track)}
         />
       ))}
@@ -798,7 +963,7 @@ function QueueTab({
         <TrackRow
           key={`${track.uri}-${index}`}
           track={track}
-          onPlay={() => onPlay({ uri: track.uri })}
+          onPlay={() => onPlay({ uri: track.uri, track })}
         />
       ))}
       {!loading && items.length === 0 ? (

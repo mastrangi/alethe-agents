@@ -1,4 +1,5 @@
 import { getStorageNamespace } from '../storageNamespace'
+import type { SpotifyPlaylist, SpotifyTrack } from '../tauri'
 import type { ChatFile, FriendUser } from './types'
 
 /** The friends server. It is also listed in the CSP `connect-src` of `tauri.conf.json`. */
@@ -118,4 +119,27 @@ export function chatFileUrl(token: string, id: string): Promise<string> {
     fileUrls.set(id, url)
   }
   return url
+}
+
+/**
+ * Song search through the friends server, with Alethe's own Spotify app: for people who have not
+ * connected Spotify. Same shape as `spotifySearch`, songs only. Errors are `spotify_*` codes.
+ */
+export async function searchSpotifyViaServer(
+  token: string,
+  query: string,
+  offset = 0,
+): Promise<{ tracks: SpotifyTrack[]; playlists: SpotifyPlaylist[] }> {
+  let response: Response
+  try {
+    const params = new URLSearchParams({ q: query, offset: String(offset) })
+    response = await fetch(`${FRIENDS_SERVER}/api/spotify/search?${params}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+  } catch {
+    throw new Error('spotify_search_unavailable')
+  }
+  if (response.status === 429) throw new Error('spotify_rate_limited')
+  if (!response.ok) throw new Error('spotify_search_unavailable')
+  return (await response.json()) as { tracks: SpotifyTrack[]; playlists: SpotifyPlaylist[] }
 }

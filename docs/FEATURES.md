@@ -168,8 +168,17 @@ Custom grids support `colSpan`, `rowSpan`, drag-and-drop swapping, and resizable
   the Mac app; with the Web API connected, search (10 results a page), the person's playlists
   (`/playlists/{id}/items`, which only lists playlists they own or collaborate on), liked songs,
   the queue, and adding to it (Premium). On the Mac, playing goes through the Spotify app.
-- Listen along: follows a friend's track and position on the Mac's Spotify app, re-syncing on
-  track changes, pauses and seeks beyond 5 seconds; stops when the friend leaves or stops sharing.
+- Listen along (jam): a friend accepts an invite and both share one session on the friends server
+  (memory only): the song, play/pause, position and a shared queue. Anyone in it plays, pauses,
+  skips, seeks, queues (no Premium needed), plays or removes queued songs; the server moves to the
+  next queued song when one ends. Each Mac's Spotify app follows the session (re-syncs on any change
+  and on drift over 3 s). Up to 10 people; leaving drops a jam of one; a disconnect keeps the place
+  for 60 s. Shuffle and repeat are hidden in a jam; volume stays local.
+- Spotify sign-in: with no Client ID set, Alethe's own Spotify app (`DEFAULT_CLIENT_ID` in
+  `src-tauri/src/spotify.rs`) with PKCE, no secret; a Client ID without a secret also uses PKCE.
+  That app is in Spotify's development mode: only accounts its owner added in User Management can
+  sign in. Without a connected account, song search goes through the friends server
+  (`GET /api/spotify/search`, client credentials, 60 searches a minute per person).
 
 ## Agent Planning
 

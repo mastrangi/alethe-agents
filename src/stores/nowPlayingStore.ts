@@ -10,18 +10,13 @@ type NowPlayingStore = {
   source: NowPlayingSource | null
   /** When `current` was read (ms), to extrapolate the position between polls. */
   fetchedAt: number
-  /** Login of the friend whose Spotify this Mac follows ("listen along"), or null. */
-  listenAlong: string | null
-  setListenAlong: (login: string | null) => void
 }
 
 /** Last track any Now Playing widget fetched, so non-widget code (friends presence) can read it. */
-export const useNowPlayingStore = create<NowPlayingStore>((set) => ({
+export const useNowPlayingStore = create<NowPlayingStore>(() => ({
   current: null,
   source: null,
   fetchedAt: 0,
-  listenAlong: null,
-  setListenAlong: (login) => set({ listenAlong: login }),
 }))
 
 /** Where playback should be now (ms), from the last read and the time since. */

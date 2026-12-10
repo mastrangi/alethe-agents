@@ -308,3 +308,153 @@ def test_listening_uri_and_position_are_validated(env):
         {"listening": {"track": "Song", "uri": "spotify:track:x", "positionMs": "9", "at": -5}}
     )
     assert odd["listening"]["positionMs"] == 0 and "at" not in odd["listening"]
+
+
+def befriend_live(a, b, login_a, login_b):
+    a.send_text(json.dumps({"type": "friend_request", "login": login_b}))
+    a.receive_json()
+    b.receive_json()
+    b.send_text(json.dumps({"type": "friend_respond", "login": login_a, "accept": True}))
+    for sock in (a, b):
+        for _ in range(2):
+            sock.receive_json()
+
+
+def receive_type(sock, kind):
+    for _ in range(20):
+        frame = sock.receive_json()
+        if frame["type"] == kind:
+            return frame
+    raise AssertionError(f"no {kind}")
+
+
+SONG = {"uri": "spotify:track:abc123", "name": "Song", "artist": "Band", "durationMs": 200000,
+        "coverUrl": "https://i.scdn.co/x.jpg"}
+OTHER = {"uri": "spotify:track:def456", "name": "Other", "artist": "Band", "durationMs": 180000}
+
+
+def test_jam_invite_accept_and_shared_controls(env):
+    main, client, make_user = env
+    ws_a, a, _ = connect(client, make_user("ana", 1))
+    ws_b, b, _ = connect(client, make_user("bia", 2))
+    befriend_live(a, b, "ana", "bia")
+
+    # Ana asks to listen along with Bia, who is playing SONG.
+    a.send_text(json.dumps({"type": "jam_invite", "login": "bia"}))
+    assert receive_type(a, "jam_invite_sent")["login"] == "bia"
+    assert receive_type(b, "jam_invite")["from"]["login"] == "ana"
+    b.send_text(json.dumps({"type": "jam_accept", "login": "ana", "track": SONG, "positionMs": 30000}))
+    jam_a = receive_type(a, "jam_state")["jam"]
+    jam_b = receive_type(b, "jam_state")["jam"]
+    assert jam_a["id"] == jam_b["id"]
+    assert jam_a["track"]["uri"] == SONG["uri"] and jam_a["playing"] is True
+    assert jam_a["positionMs"] == 30000
+    assert sorted(m["login"] for m in jam_a["members"]) == ["ana", "bia"]
+
+    # Both control it: Ana queues, Bia pauses, Ana skips to the queued song.
+    a.send_text(json.dumps({"type": "jam_control", "action": "queue_add", "track": OTHER}))
+    queued = receive_type(b, "jam_state")["jam"]
+    assert [q["uri"] for q in queued["queue"]] == [OTHER["uri"]]
+    assert queued["queue"][0]["addedBy"] == "ana"
+    receive_type(a, "jam_state")
+    b.send_text(json.dumps({"type": "jam_control", "action": "pause"}))
+    assert receive_type(a, "jam_state")["jam"]["playing"] is False
+    receive_type(b, "jam_state")
+    a.send_text(json.dumps({"type": "jam_control", "action": "next"}))
+    after = receive_type(b, "jam_state")["jam"]
+    assert after["track"]["uri"] == OTHER["uri"] and after["playing"] is True
+    assert after["queue"] == [] and after["positionMs"] == 0
+    receive_type(a, "jam_state")
+
+    # Bia leaves: a jam of one is over for Ana too.
+    b.send_text(json.dumps({"type": "jam_leave"}))
+    assert receive_type(b, "jam_state")["jam"] is None
+    assert receive_type(a, "jam_state")["jam"] is None
+    ws_a.__exit__(None, None, None)
+    ws_b.__exit__(None, None, None)
+
+
+def test_jam_needs_friendship_and_a_valid_invite(env):
+    main, client, make_user = env
+    ws_a, a, _ = connect(client, make_user("ana", 1))
+    ws_b, b, _ = connect(client, make_user("bia", 2))
+    a.send_text(json.dumps({"type": "jam_invite", "login": "bia"}))
+    assert a.receive_json()["code"] == "not_friends"
+    befriend_live(a, b, "ana", "bia")
+    # Accepting without an invite does nothing.
+    b.send_text(json.dumps({"type": "jam_accept", "login": "ana"}))
+    assert b.receive_json()["code"] == "jam_invite_expired"
+    # Controls outside a jam only say there is none.
+    a.send_text(json.dumps({"type": "jam_control", "action": "next"}))
+    assert a.receive_json() == {"type": "jam_state", "jam": None}
+    ws_a.__exit__(None, None, None)
+    ws_b.__exit__(None, None, None)
+
+
+def test_jam_rejects_bad_tracks():
+    import main
+
+    assert main.clean_track({"uri": "spotify:playlist:x"}) is None
+    assert main.clean_track({"uri": "javascript:alert(1)"}) is None
+    track = main.clean_track({**SONG, "coverUrl": "http://insecure", "name": "x" * 500})
+    assert track["coverUrl"] is None and len(track["name"]) == 200
+
+
+def test_jam_position_and_queue_order():
+    import main
+
+    jam = main.Jam([1, 2])
+    jam.play(main.clean_track(SONG), 10_000)
+    jam.at_ms -= 5_000
+    assert 14_900 <= jam.position_now() <= 15_100
+    jam.playing = False
+    jam.set_position(999_999)
+    assert jam.position_now() == SONG["durationMs"]
+    jam.queue = [{**main.clean_track(OTHER), "id": "q1", "addedBy": 1}]
+    jam.advance()
+    assert jam.track["uri"] == OTHER["uri"] and jam.playing and jam.queue == []
+    jam.advance()
+    assert jam.playing is False and jam.position_ms == 0
+
+
+def test_jam_moves_to_the_next_song_when_one_ends(env):
+    main, client, make_user = env
+    ws_a, a, _ = connect(client, make_user("ana", 1))
+    ws_b, b, _ = connect(client, make_user("bia", 2))
+    befriend_live(a, b, "ana", "bia")
+    short = {**SONG, "durationMs": 300}
+    a.send_text(json.dumps({"type": "jam_invite", "login": "bia"}))
+    receive_type(b, "jam_invite")
+    b.send_text(json.dumps({"type": "jam_accept", "login": "ana", "track": short}))
+    receive_type(a, "jam_state")
+    a.send_text(json.dumps({"type": "jam_control", "action": "queue_add", "track": OTHER}))
+    receive_type(a, "jam_state")
+    # About 0.3 s of song plus the half second the server waits: then OTHER plays.
+    moved = receive_type(a, "jam_state")["jam"]
+    assert moved["track"]["uri"] == OTHER["uri"] and moved["queue"] == []
+    ws_a.__exit__(None, None, None)
+    ws_b.__exit__(None, None, None)
+
+
+def test_spotify_search_needs_sign_in_and_shapes_tracks(env, monkeypatch):
+    main, client, make_user = env
+    assert client.get("/api/spotify/search", params={"q": "x"}).status_code == 401
+    token = make_user("ana", 1)
+    auth = {"Authorization": f"Bearer {token}"}
+    monkeypatch.setattr(main, "SPOTIFY_CLIENT_ID", "")
+    assert client.get("/api/spotify/search", params={"q": "x"}, headers=auth).status_code == 503
+
+    item = {
+        "uri": "spotify:track:abc", "name": "Song", "duration_ms": 1000,
+        "artists": [{"name": "A"}, {"name": "B"}],
+        "album": {"name": "Alb", "images": [{"url": "https://i.scdn.co/big"}]},
+    }
+    assert main.track_view(item) == {
+        "uri": "spotify:track:abc", "name": "Song", "artist": "A, B", "album": "Alb",
+        "cover_url": "https://i.scdn.co/big", "duration_ms": 1000,
+    }
+    assert main.track_view({**item, "uri": "spotify:episode:x"}) is None
+    # Rate limit per person.
+    app_ = main.SpotifyApp()
+    assert all(app_.allow(1) for _ in range(main.SEARCH_RATE_MAX))
+    assert app_.allow(1) is False and app_.allow(2) is True

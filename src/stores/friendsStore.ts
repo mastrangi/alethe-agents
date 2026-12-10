@@ -18,6 +18,8 @@ import type {
   ChatMessage,
   Friend,
   FriendUser,
+  Jam,
+  JamTrack,
   Presence,
   ServerFrame,
 } from '../lib/friends/types'
@@ -25,6 +27,7 @@ import { getLocale, translate } from '../lib/i18n'
 import { notifyFriends } from '../lib/notifications'
 import { openInBrowser } from '../lib/tauri'
 import { useProjectsStore } from './projectsStore'
+import { useUiStore } from './uiStore'
 
 export type FriendsConnection = 'signedOut' | 'connecting' | 'online' | 'offline'
 
@@ -58,6 +61,14 @@ type FriendsState = {
   error: string | null
   /** This person's own token totals, from the whole history on this machine. */
   myTokens: TokenSummary | null
+  /** The jam ("listen along") this person is in, or null. */
+  jam: Jam | null
+  /** Server clock minus this machine's, measured when the jam last changed. */
+  jamClockOffset: number
+  /** Friends who asked to listen along, newest last. */
+  jamInvites: FriendUser[]
+  /** Logins this person asked to listen along, waiting for an answer. */
+  jamSent: string[]
 
   init: () => void
   startSignIn: () => Promise<void>
@@ -74,6 +85,24 @@ type FriendsState = {
   setActiveChat: (login: string | null) => void
   publishPresence: (presence: Presence) => void
   clearError: () => void
+  /** Asks a friend to listen together; `mine` is what this Mac plays, if anything. */
+  jamInvite: (login: string, mine: { track: JamTrack; positionMs: number } | null) => void
+  jamAccept: (login: string, mine: { track: JamTrack; positionMs: number } | null) => void
+  jamDecline: (login: string) => void
+  jamLeave: () => void
+  jamControl: (
+    action:
+      | 'play'
+      | 'pause'
+      | 'resume'
+      | 'seek'
+      | 'next'
+      | 'previous'
+      | 'queue_add'
+      | 'queue_remove'
+      | 'queue_play',
+    payload?: { track?: JamTrack; positionMs?: number; itemId?: string },
+  ) => void
 }
 
 const key = (login: string) => login.toLowerCase()
@@ -141,6 +170,8 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
           incoming: frame.incoming,
           outgoing: frame.outgoing,
           unread,
+          jam: frame.jam ?? null,
+          jamClockOffset: frame.jam ? frame.jam.serverNow - Date.now() : 0,
         })
         if (lastPresence) socket?.send(lastPresence)
         const active = get().activeChat
@@ -242,6 +273,52 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
         })
         return
       }
+      case 'jam_state': {
+        const before = get().jam
+        set({
+          jam: frame.jam,
+          jamClockOffset: frame.jam ? frame.jam.serverNow - Date.now() : 0,
+          // Whoever is in the jam with me is no longer an open invite.
+          jamInvites: frame.jam
+            ? get().jamInvites.filter(
+                (u) => !frame.jam?.members.some((m) => key(m.login) === key(u.login)),
+              )
+            : get().jamInvites,
+          jamSent: frame.jam
+            ? get().jamSent.filter(
+                (login) => !frame.jam?.members.some((m) => key(m.login) === key(login)),
+              )
+            : get().jamSent,
+        })
+        if (!before && frame.jam) {
+          useUiStore.getState().showSpotifySidebar()
+          useProjectsStore.getState().setPreferences({ rightSidebarVisible: true })
+        }
+        return
+      }
+      case 'jam_invite': {
+        set((s) => ({
+          jamInvites: [
+            ...s.jamInvites.filter((u) => key(u.login) !== key(frame.from.login)),
+            frame.from,
+          ],
+        }))
+        void notifyFriends(
+          translate(getLocale(), 'jam.notify.inviteTitle', {
+            name: frame.from.name || frame.from.login,
+          }),
+          translate(getLocale(), 'jam.notify.inviteBody'),
+        )
+        return
+      }
+      case 'jam_invite_sent':
+        set((s) => ({
+          jamSent: [...s.jamSent.filter((l) => key(l) !== key(frame.login)), frame.login],
+        }))
+        return
+      case 'jam_invite_declined':
+        set((s) => ({ jamSent: s.jamSent.filter((l) => key(l) !== key(frame.login)) }))
+        return
       case 'error':
         if (frame.code === 'unauthorized') {
           writeFriendsSession(null)
@@ -298,6 +375,10 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
     signIn: null,
     error: null,
     myTokens: null,
+    jam: null,
+    jamClockOffset: 0,
+    jamInvites: [],
+    jamSent: [],
 
     init: () => {
       if (get().session || socket) return
@@ -376,6 +457,9 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
         unread: {},
         chats: {},
         activeChat: null,
+        jam: null,
+        jamInvites: [],
+        jamSent: [],
       })
       if (session) await signOutFriends(session.token)
     },
@@ -472,6 +556,26 @@ export const useFriendsStore = create<FriendsState>((set, get) => {
     },
 
     clearError: () => set({ error: null }),
+
+    jamInvite: (login, mine) => {
+      if (!send({ type: 'jam_invite', login, ...(mine ?? {}) })) set({ error: 'offline' })
+    },
+    jamAccept: (login, mine) => {
+      set((s) => ({ jamInvites: s.jamInvites.filter((u) => key(u.login) !== key(login)) }))
+      if (!send({ type: 'jam_accept', login, ...(mine ?? {}) })) set({ error: 'offline' })
+    },
+    jamDecline: (login) => {
+      set((s) => ({ jamInvites: s.jamInvites.filter((u) => key(u.login) !== key(login)) }))
+      send({ type: 'jam_decline', login })
+    },
+    jamLeave: () => {
+      // Out right away here; the server confirms.
+      set({ jam: null })
+      send({ type: 'jam_leave' })
+    },
+    jamControl: (action, payload = {}) => {
+      if (!send({ type: 'jam_control', action, ...payload })) set({ error: 'offline' })
+    },
   }
 })
 
