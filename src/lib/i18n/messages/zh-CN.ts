@@ -1410,6 +1410,10 @@ export const zhCN: Record<MessageKey, string> = {
   'whatsNew.close': '明白了',
   'whatsNew.update': '查看更新',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1711.note1':
+    '一起听升级为 Jam：在好友中邀请好友，双方都能播放、暂停、切歌并向共享队列添加歌曲。',
+  'whatsNew.v1711.note2':
+    'Spotify 无需任何设置：立即搜索歌曲，点击连接 Spotify 即可查看歌单和已点赞歌曲，无需创建应用。',
   'whatsNew.v1710.note1':
     '右侧边栏新增 Spotify 面板：大封面、可拖动的进度条、随机播放、循环和音量。点击左侧边栏中的歌曲即可打开。',
   'whatsNew.v1710.note2':

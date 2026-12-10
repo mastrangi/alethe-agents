@@ -1664,6 +1664,10 @@ export const ptBR: Record<MessageKey, string> = {
   'whatsNew.close': 'Entendi',
   'whatsNew.update': 'Ver atualização',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1711.note1':
+    'Ouvir junto agora é uma Jam: em Amigos, convide um amigo e os dois tocam, pausam, passam música e adicionam à mesma fila.',
+  'whatsNew.v1711.note2':
+    'Spotify sem configurar nada: busque músicas na hora e clique em Conectar Spotify para ver suas playlists e curtidas, sem criar app.',
   'whatsNew.v1710.note1':
     'Painel do Spotify na barra lateral direita: capa grande, barra de progresso que dá para arrastar, aleatório, repetir e volume. Clique na música da barra lateral esquerda para abrir.',
   'whatsNew.v1710.note2':

@@ -10,6 +10,8 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+## [1.7.11] — 2026-12-10
+
 ### Changed
 
 - **Listen along is now a jam.** "Listen along" in Friends sends an invite; when the friend
