@@ -1633,6 +1633,12 @@ export const en = {
   'whatsNew.close': 'Got it',
   'whatsNew.update': 'View update',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1710.note1':
+    'A Spotify panel in the right sidebar: large cover, a progress bar you can drag, shuffle, repeat and volume. Click the track in the left sidebar to open it.',
+  'whatsNew.v1710.note2':
+    'Search songs and playlists, open your playlists and liked songs, and add songs to the queue. Connect Spotify again from the panel to allow it.',
+  'whatsNew.v1710.note3':
+    'Listen along: in Friends, play the same song at the same moment as a friend and follow them as they change tracks.',
   'whatsNew.v179.note1':
     'The update notice shows up without reopening Alethe: it looks for a new release every 30 minutes and when you come back to the window.',
   'whatsNew.v178.note1':

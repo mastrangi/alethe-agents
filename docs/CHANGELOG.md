@@ -10,6 +10,8 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+## [1.7.10] — 2026-12-10
+
 ### Added
 
 - **Spotify panel in the right sidebar.** A large cover, a progress bar you can drag, previous,

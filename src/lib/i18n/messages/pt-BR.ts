@@ -1664,6 +1664,12 @@ export const ptBR: Record<MessageKey, string> = {
   'whatsNew.close': 'Entendi',
   'whatsNew.update': 'Ver atualização',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1710.note1':
+    'Painel do Spotify na barra lateral direita: capa grande, barra de progresso que dá para arrastar, aleatório, repetir e volume. Clique na música da barra lateral esquerda para abrir.',
+  'whatsNew.v1710.note2':
+    'Busque músicas e playlists, abra suas playlists e músicas curtidas e adicione músicas à fila. Conecte o Spotify de novo pelo painel para liberar.',
+  'whatsNew.v1710.note3':
+    'Ouvir junto: em Amigos, toque a mesma música no mesmo momento que um amigo e acompanhe quando ele troca de faixa.',
   'whatsNew.v179.note1':
     'O aviso de atualização aparece sem reabrir o Alethe: ele procura versão nova a cada 30 minutos e quando você volta para a janela.',
   'whatsNew.v178.note1':

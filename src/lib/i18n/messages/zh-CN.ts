@@ -1410,6 +1410,12 @@ export const zhCN: Record<MessageKey, string> = {
   'whatsNew.close': '明白了',
   'whatsNew.update': '查看更新',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1710.note1':
+    '右侧边栏新增 Spotify 面板：大封面、可拖动的进度条、随机播放、循环和音量。点击左侧边栏中的歌曲即可打开。',
+  'whatsNew.v1710.note2':
+    '搜索歌曲和歌单，打开你的歌单和已点赞的歌曲，并将歌曲加入队列。请在面板中重新连接 Spotify 以启用。',
+  'whatsNew.v1710.note3':
+    '一起听：在好友中，与好友在同一时刻播放同一首歌，并在其切歌时跟随。',
   'whatsNew.v179.note1':
     '无需重新打开 Alethe 即可看到更新提示：每 30 分钟以及回到窗口时都会检查新版本。',
   'whatsNew.v178.note1':
