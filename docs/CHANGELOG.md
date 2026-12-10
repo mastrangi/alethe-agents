@@ -10,6 +10,8 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+## [1.7.14] — 2026-12-10
+
 ### Fixed
 
 - **Terminal opacity now shows the background picture.** The area behind each terminal stayed

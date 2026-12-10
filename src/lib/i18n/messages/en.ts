@@ -1662,6 +1662,8 @@ export const en = {
   'whatsNew.close': 'Got it',
   'whatsNew.update': 'View update',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1714.note1':
+    'Terminal opacity now lets the background picture show through, in every terminal including Claude Code.',
   'whatsNew.v1713.note1':
     "Customize the look in Settings → Appearance → Customize: background picture or the Mac's wallpaper, see-through panels and terminal, accent and other colors, corners and fonts.",
   'whatsNew.v1712.note1':
