@@ -10,6 +10,8 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+## [1.7.13] — 2026-12-10
+
 ### Added
 
 - **Customize the look (Settings → Appearance → Customize).** A background picture of your own,

@@ -1437,6 +1437,8 @@ export const zhCN: Record<MessageKey, string> = {
   'whatsNew.close': '明白了',
   'whatsNew.update': '查看更新',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1713.note1':
+    '在 设置 → 外观 → 个性化 中自定义外观：背景图片或 Mac 壁纸、半透明面板和终端、强调色及其他颜色、圆角和字体。',
   'whatsNew.v1712.note1':
     '选择歌曲或在一起听中切歌时，Spotify 窗口不再跳到最前（需已连接 Spotify）。',
   'whatsNew.v1711.note1':

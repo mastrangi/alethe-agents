@@ -1693,6 +1693,8 @@ export const ptBR: Record<MessageKey, string> = {
   'whatsNew.close': 'Entendi',
   'whatsNew.update': 'Ver atualização',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1713.note1':
+    'Personalize o visual em Ajustes → Aparência → Personalizar: imagem de fundo ou o fundo do Mac, painéis e terminal transparentes, cor de destaque e outras cores, cantos e fontes.',
   'whatsNew.v1712.note1':
     'Escolher uma música ou trocar de música na Jam não traz mais a janela do Spotify para a frente (com o Spotify conectado).',
   'whatsNew.v1711.note1':
