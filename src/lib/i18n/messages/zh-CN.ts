@@ -1437,6 +1437,8 @@ export const zhCN: Record<MessageKey, string> = {
   'whatsNew.close': '明白了',
   'whatsNew.update': '查看更新',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1715.note1': '一起听的队列播完后，会像 Spotify 一样自动播放风格相同的歌曲，不会重复。',
+  'whatsNew.v1715.note2': '即使还没有人在听歌，也能邀请好友一起听。',
   'whatsNew.v1714.note1': '终端不透明度现在会让背景图片透出来，适用于所有终端，包括 Claude Code。',
   'whatsNew.v1713.note1':
     '在 设置 → 外观 → 个性化 中自定义外观：背景图片或 Mac 壁纸、半透明面板和终端、强调色及其他颜色、圆角和字体。',

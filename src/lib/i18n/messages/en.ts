@@ -1662,6 +1662,9 @@ export const en = {
   'whatsNew.close': 'Got it',
   'whatsNew.update': 'View update',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1715.note1':
+    "When a jam's queue runs out, songs in the same style keep playing on their own, like Spotify, without repeats.",
+  'whatsNew.v1715.note2': 'Invite friends to a jam even when nobody is listening yet.',
   'whatsNew.v1714.note1':
     'Terminal opacity now lets the background picture show through, in every terminal including Claude Code.',
   'whatsNew.v1713.note1':

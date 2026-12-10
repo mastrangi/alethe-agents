@@ -10,6 +10,8 @@ Notable user-facing changes to **Alethe** are documented here. The format is bas
 
 ## [Unreleased]
 
+## [1.7.15] — 2026-12-10
+
 ### Changed
 
 - **A jam keeps playing when the queue runs out.** Like Spotify, songs in the same style follow on

@@ -1693,6 +1693,9 @@ export const ptBR: Record<MessageKey, string> = {
   'whatsNew.close': 'Entendi',
   'whatsNew.update': 'Ver atualização',
   'whatsNew.releaseHeading': 'v{version} — {date}',
+  'whatsNew.v1715.note1':
+    'Quando a fila da Jam acaba, músicas no mesmo estilo continuam tocando sozinhas, como no Spotify, sem repetir.',
+  'whatsNew.v1715.note2': 'Chame amigos pra Jam mesmo sem ninguém estar ouvindo nada.',
   'whatsNew.v1714.note1':
     'A opacidade do terminal agora deixa o fundo de tela aparecer, em todos os terminais, inclusive o do Claude Code.',
   'whatsNew.v1713.note1':
